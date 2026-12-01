@@ -1,0 +1,22 @@
+#!/bin/bash
+# Capture the diagnostic stream independently of the physical console.
+log=/var/tmp/console-test.log
+{
+ echo '=== Repeated I/O permission exception probes ==='
+ date
+ uname -a
+ if [ -r /var/tmp/perf-build-label ]; then cat /var/tmp/perf-build-label; fi
+ failures=0
+ for n in 1 2 3; do
+  echo "=== iopermtest $n ==="
+  iopermtest
+  rc=$?
+  echo "exit=$rc"
+  if [ "$rc" != 0 ]; then failures=$((failures+1)); fi
+ done
+ echo "=== Finished: $failures failures ==="
+} > "$log" 2>&1
+dmesg > /var/tmp/console-dmesg.log 2>&1
+cat "$log"
+sync
+exit "$failures"

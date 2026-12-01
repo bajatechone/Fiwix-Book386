@@ -4,16 +4,24 @@
 # Distributed under the terms of the Fiwix License.
 #
 
-TOPDIR := $(shell if [ "$$PWD" != "" ] ; then echo $$PWD ; else pwd ; fi)
+TOPDIR := $(CURDIR)
 INCLUDE = $(TOPDIR)/include
 FIWIX_INCLUDE = $(TOPDIR)/include/fiwix
 LWIP_INCLUDE = $(TOPDIR)/net/lwip/include
-TMPFILE := $(shell mktemp)
 LWIP_STABLE_RELEASE := $(TOPDIR)/lwip-STABLE-2_2_1_RELEASE.tar.gz
 
 ARCH = -m32
 CPU = -march=i386
 LANG = -std=c89
+
+# Default to the configuration validated on the 386SX guest in 86Box.
+CONFFLAGS ?= -DCONFIG_NE2000 -DCONFIG_386_COMPAT -DCONFIG_MATH_EMULATION \
+             -DCONFIG_MATH_NO_BRIDGE -DCONFIG_MATH_SIGNAL_CONTEXT -DCONFIG_MATH_TRANSCENDENTAL
+MATH_EMULATION := $(filter -DCONFIG_MATH_EMULATION -DCONFIG_MATH_EMULATION=%,$(CONFFLAGS))
+SOFTFLOAT_DIR := softfloat/build/Linux-386-GCC
+SOFTFLOAT_FLAGS := -DSOFTFLOAT_ROUND_ODD -DINLINE_LEVEL=5 -DSOFTFLOAT_FAST_DIV32TO16 \
+                   -DSOFTFLOAT_FAST_DIV64TO32 -m32 -march=i386 -std=gnu99 -ffreestanding \
+                   -fno-pie -fno-stack-protector -fcf-protection=none -msoft-float -mno-sse -mno-mmx
 
 # CCEXE can be overridden at the command line. For example: make CCEXE="tcc"
 # To use tcc see docs/tcc.txt
@@ -25,7 +33,10 @@ CFLAGS = -I$(INCLUDE) -I$(LWIP_INCLUDE) -I$(FIWIX_INCLUDE) -O2 -fno-pie -fno-com
 ifeq ($(CCEXE),gcc)
 LD = $(CROSS_COMPILE)ld
 CPP = $(CROSS_COMPILE)cpp -P -I$(INCLUDE)
-LIBGCC := -L$(shell dirname `$(CC) -print-libgcc-file-name`) -lgcc
+CFLAGS += -fno-stack-protector -fcf-protection=none
+ifeq ($(MATH_EMULATION),)
+LIBGCC := -L$(shell dirname $(shell $(CC) -print-libgcc-file-name)) -lgcc
+endif
 LDFLAGS = -m elf_i386
 endif
 
@@ -85,27 +96,46 @@ ifeq ($(NETWORK2), \#undef CONFIG_NET)
 	NETDIRS=
 endif
 OBJS += $(NETOBJ)
-ifneq ($(findstring -DCONFIG_MATH_EMULATION,$(CONFFLAGS)),)
-OBJS += softfloat/build/Linux-386-GCC/softfloat.a
+ifneq ($(MATH_EMULATION),)
+OBJS += $(SOFTFLOAT_DIR)/softfloat.a
+SOFTFLOAT_TARGET := book386-softfloat
 endif
 
 export CC LD CFLAGS LDFLAGS INCLUDE FIWIX_INCLUDE LWIP_STABLE_RELEASE NETDIRS
 
-all:
-	@echo "#define UTS_VERSION \"`date -u`\"" > include/fiwix/version.h
-	tar -C net -zxf $(LWIP_STABLE_RELEASE)
+all: $(SOFTFLOAT_TARGET)
+	@echo "#define UTS_VERSION \"$$(date -u)\"" > include/fiwix/version.h
+ifneq ($(NETDIRS),)
+	@test -f net/lwip/Filelists.mk || tar -C net -zxf $(LWIP_STABLE_RELEASE)
+endif
 	@for n in $(DIRS) ; do (cd $$n ; $(MAKE)) || exit ; done
 ifeq ($(CCEXE),gcc)
-	$(CPP) $(CONFFLAGS) fiwix.ld > $(TMPFILE)
-	$(LD) -N -T $(TMPFILE) $(LDFLAGS) $(OBJS) $(LIBGCC) -o fiwix
-	rm -f $(TMPFILE)
+	@set -e; script=$$(mktemp); trap 'rm -f "$$script"' EXIT; \
+	$(CPP) $(CONFFLAGS) fiwix.ld > "$$script"; \
+	$(LD) -N -T "$$script" $(LDFLAGS) $(OBJS) $(LIBGCC) -o fiwix
 	nm fiwix | sort | gzip -9c > System.map.gz
 endif
 ifeq ($(CCEXE),tcc)
 	$(LD) -Wl,-Ttext=$(TEXTADDR) $(LDFLAGS) $(OBJS) -o fiwix
 endif
 
+.PHONY: all clean book386-softfloat book386-tests check check-isa
+
+book386-softfloat:
+	$(MAKE) -C $(SOFTFLOAT_DIR) CC=$(CROSS_COMPILE)gcc AR=$(CROSS_COMPILE)ar SOFTFLOAT_OPTS='$(SOFTFLOAT_FLAGS)'
+
+book386-tests:
+	bash tools/book386/build-guest-tests.sh build/book386-tests
+
+check-isa:
+	python3 tools/book386/check-isa.py fiwix
+
+check: check-isa
+	bash tools/book386/run-host-tests.sh
+
 clean:
-	@for n in $(DIRS) ; do (cd $$n ; $(MAKE) clean) ; done
-	rm -f *.o fiwix System.map.gz
+	@for n in $(DIRS) ; do (cd $$n ; $(MAKE) clean) || exit ; done
+	$(MAKE) -C $(SOFTFLOAT_DIR) clean
+	rm -f *.o fiwix System.map.gz include/fiwix/version.h
+	rm -rf build/book386-tests
 

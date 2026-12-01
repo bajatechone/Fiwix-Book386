@@ -1,0 +1,37 @@
+#!/bin/bash
+# Record all cases, resuming after any failing instruction; no hardware verdict
+# without a separate comparison. Preserve complete records even if a case fails.
+set -u
+N=934
+out=/var/tmp/x87-conformance.bin
+part=/var/tmp/x87-conformance.part
+failures=0
+first=1
+empty_runs=0
+: > "$out" || exit 1
+trap 'rm -f "$part"' EXIT
+ulimit -c 0
+while [ "$first" -le "$N" ]; do
+    /bin/x87-capture "$first" "$N" > "$part"
+    rc=$?
+    bytes=$(wc -c < "$part")
+    if [ $((bytes%220)) -ne 0 ]; then echo "FAIL: truncated record ($bytes bytes)"; exit 1; fi
+    count=$((bytes/220))
+    if [ "$count" -eq 0 ] && [ "$rc" -ne 0 ]; then empty_runs=$((empty_runs+1)); else empty_runs=0; fi
+    if [ "$count" -gt $((N-first+1)) ]; then echo 'FAIL: excessive record count'; exit 1; fi
+    cat "$part" >> "$out" || exit 1
+    if [ "$rc" -eq 0 ]; then
+        if [ "$count" -ne $((N-first+1)) ]; then echo 'FAIL: incomplete successful capture'; exit 1; fi
+        first=$((N+1))
+    else
+        first=$((first+count))
+        if [ "$first" -gt "$N" ]; then echo "FAIL: capture exited $rc after final record"; exit 1; fi
+        echo "FAIL: conformance case $first exited $rc; continuing with next case"
+        failures=$((failures+1)); first=$((first+1))
+        if [ "$empty_runs" -ge 5 ]; then echo "FAIL: five consecutive zero-record runs; aborting capture, remaining cases will be reported missing"; break; fi
+    fi
+done
+bytes=$(wc -c < "$out")
+echo "Conformance capture: $((bytes/220))/$N records, $failures execution failures; $out"
+echo 'Capture success is not numerical conformance. Compare with an independent hardware reference on host.'
+[ "$failures" -eq 0 ]

@@ -1,0 +1,1 @@
+#define CONFIG_386_COMPAT

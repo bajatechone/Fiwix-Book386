@@ -1,0 +1,125 @@
+#!/bin/bash
+# All tests installed in the disposable Fiwix guest; no writes to real fs.
+mode=${1:-all}
+case "$mode" in all|quick|fsck|trans|net|gaps|profile|bench|oracle|special|conformance) ;; *) echo 'Usage: x87test [quick|fsck|trans|net|gaps|profile|bench|oracle|special|conformance]'; exit 2;; esac
+log=/tmp/x87test.log
+run_all(){
+    failures=0; xfails=0; xpasses=0
+    echo 'Fiwix x87 v0.8.0 diagnostic suite'; date; uname -a
+    echo 'Benchmark baseline: v0.7.0 5.352 / 5.411 seconds (10,000 iterations)'
+    check(){
+        echo "=== $* ==="
+        "$@"; rc=$?
+        if [ "$rc" -eq 0 ]; then echo 'PASS (0)'; else echo "FAIL ($rc)"; failures=$((failures+1)); fi
+    }
+    pending(){
+        name=$1; expected=$2
+        report=/tmp/x87-pending-guest.log
+        echo "=== $name: pending status then expected SIGFPE ==="
+        (ulimit -c 0; "$name" > "$report" 2>&1); rc=$?
+        cat "$report"
+        if [ "$rc" -eq 136 ] && grep -q 'Pending .*status observed' "$report"; then
+            if [ "$expected" = gap ]; then echo 'XPASS: known gap probe now passes; review exact result semantics'; xpasses=$((xpasses+1));
+            else echo 'PASS: pending status observed, FWAIT delivered SIGFPE'; fi
+        elif [ "$expected" = gap ] && { [ "$rc" -eq 132 ] || [ "$rc" -eq 1 ] || [ "$rc" -eq 2 ]; }; then
+            echo "XFAIL: known incomplete exception implementation, exit $rc"; xfails=$((xfails+1));
+        else echo "FAIL: expected pending marker and exit 136, got $rc"; failures=$((failures+1)); fi
+    }
+    deferred(){
+        check x87-deferred-clear
+        pending x87-unmasked required
+        pending x87-pending-invalid required
+        pending x87-pending-denormal required
+        pending x87-pending-precision required
+        pending x87-pending-overflow required
+        pending x87-pending-underflow required
+    }
+    gaps(){
+        echo 'OPEN: physical 80387 reference, bit-exact transcendental behavior, remaining exception combinations, user-visible signal context ABI, full addressing/prefix and environment pointer semantics.'
+    }
+    fscheck(){
+        fixture=/var/tmp/x87-fsck.img
+        if [ ! -f "$fixture" ]; then echo 'SKIP: no disposable ext2 fixture installed'; return; fi
+        echo '=== Read-only fsck of regular test file, NOT root or a device ==='
+        echo 'Host reference:'; cat /var/tmp/x87-fsck-reference.txt
+        report=/tmp/x87-fsck-guest.log
+        time /sbin/fsck.ext2 -fn "$fixture" > "$report" 2>&1; rc=$?
+        cat "$report"
+        if [ "$rc" -eq 0 ]; then echo 'PASS (0)'; else echo "FAIL ($rc)"; failures=$((failures+1)); fi
+        counts(){ sed -n 's/.*: \([0-9][0-9]*\/[0-9][0-9]*\) files.* \([0-9][0-9]*\/[0-9][0-9]*\) blocks.*/\1 files \2 blocks/p' "$1"; }
+        host_counts=$(counts /var/tmp/x87-fsck-reference.txt)
+        guest_counts=$(counts "$report")
+        if [ -n "$host_counts" ] && [ -n "$guest_counts" ]; then
+            if [ "$host_counts" = "$guest_counts" ]; then echo "PASS: matching file and block counts: $guest_counts"; else echo 'FAIL: different filesystem counts'; failures=$((failures+1)); fi
+        else echo 'REVIEW: summary counts could not be parsed; compare logged reports'; fi
+        if [ -x /bin/fsck.ext2.integer ]; then
+            echo '=== Optional integer-search rebuild on same fixture ==='
+            time /bin/fsck.ext2.integer -fn "$fixture"; rc=$?
+            if [ "$rc" -eq 0 ]; then echo 'PASS (0)'; else echo "FAIL ($rc)"; failures=$((failures+1)); fi
+        fi
+    }
+    if [ "$mode" = all ] || [ "$mode" = quick ]; then
+        check x87-smoke
+        check x87-extended
+        check x87-exceptions
+        check x87-precision
+        check x87-context
+        check x87-matrix
+        deferred
+        check x87-result-semantics
+        check x87-special
+        check x87-oracle
+        check x87-edge
+        check x87-nan-matrix
+        check x87-loop
+        if [ -f /var/tmp/x87-signal-enabled ]; then check x87-signal; else echo 'SKIP: software signal snapshots disabled'; fi
+        if [ -f /var/tmp/x87-trans-enabled ]; then check x87-trans; check x87-trans-special; else echo 'SKIP: direct transcendental opcodes not enabled in this build'; fi
+        echo '=== Real application: AWK ==='
+        actual=$(awk 'BEGIN {printf "%.12f\n", sqrt(2); printf "%.12f\n", sin(1); printf "%.12f\n", cos(1); printf "%.12f\n", exp(1); printf "%.12f\n", log(2); print 2^10; print 1.25*8; print 10/3}')
+        rc=$?; printf '%s\n' "$actual"
+        expected='1.414213562373
+0.841470984808
+0.540302305868
+2.718281828459
+0.693147180560
+1024
+10
+3.33333'
+        if [ "$rc" -eq 0 ] && [ "$actual" = "$expected" ]; then echo 'PASS'; else echo 'FAIL (AWK displayed values)'; failures=$((failures+1)); fi
+    fi
+    if [ "$mode" = all ] || [ "$mode" = bench ]; then
+        for run in 1 2; do
+            echo "=== Original unchanged benchmark run $run ==="
+            time x87-bench; rc=$?
+            if [ "$rc" -eq 0 ]; then echo 'PASS (0)'; else echo "FAIL ($rc)"; failures=$((failures+1)); fi
+        done
+        if [ "$mode" = all ]; then fscheck; check x87conformance; gaps; fi
+    elif [ "$mode" = conformance ]; then check x87conformance
+    elif [ "$mode" = oracle ]; then check x87-oracle; check x87-edge; check x87-nan-matrix
+    elif [ "$mode" = special ]; then check x87-special; check x87-nan-matrix
+    elif [ "$mode" = fsck ]; then fscheck
+    elif [ "$mode" = trans ]; then check x87-trans; check x87-trans-special
+    elif [ "$mode" = gaps ]; then
+        deferred
+        check x87-result-semantics
+        check x87-special
+        check x87-oracle
+        check x87-edge
+        check x87-nan-matrix
+        check x87-loop
+        if [ -f /var/tmp/x87-signal-enabled ]; then check x87-signal; else echo 'SKIP: software signal snapshots disabled'; fi
+        gaps
+    elif [ "$mode" = profile ]; then
+        time x87-bench; rc=$?
+        if [ "$rc" -ne 0 ]; then failures=$((failures+1)); fi
+        dmesg | grep 'x87 profile:' | tail -n 20
+    elif [ "$mode" = net ]; then
+        check ping -c 3 10.0.2.2
+        check ping -c 3 google.com
+    fi
+    echo 'Coverage limitations: additional exception combinations, some wrapped-result cases, remaining special values, user-visible signal context ABI and bit-exact 387 transcendental behavior.'
+    echo "=== Finished: $failures unexpected failures; $xfails known-gap failures; $xpasses gap probes passed; log $log ==="
+    [ "$failures" -eq 0 ]
+}
+run_all 2>&1 | tee "$log"
+exit ${PIPESTATUS[0]}

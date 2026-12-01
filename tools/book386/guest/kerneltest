@@ -1,0 +1,35 @@
+#!/bin/bash
+# Run on each cloned image, same 86Box machine and RAM. No raw device writes.
+log=/var/tmp/kerneltest.log
+scratch=/var/tmp/kerneltest.$$
+if ! mkdir "$scratch"; then exit 1; fi
+trap 'rm -f "$scratch/io"; rmdir "$scratch"' EXIT
+run(){
+    echo '=== Fiwix system performance v0.4.0-pre7 ==='; date; uname -a
+    if [ -r /var/tmp/perf-build-label ]; then cat /var/tmp/perf-build-label; fi
+    echo '=== Boot memory and tables ==='
+    dmesg | grep -E 'memory:|memory +0x|^ +0x[0-9a-fA-F]{8}|tables:|kernel:|perf:|hash tables:'
+    echo '=== Idle memory before benchmark ==='; cat /proc/meminfo
+    echo '=== Process inventory ==='; ps || true
+    echo '=== Kernel allocator inventory ==='; cat /proc/buddyinfo || true
+    failures=0
+    check(){ echo "=== $* ==="; time "$@"; rc=$?; if [ "$rc" -eq 0 ]; then echo 'PASS (0)'; else echo "FAIL ($rc)"; failures=$((failures+1)); fi; }
+    for run in 1 2; do
+        echo "=== Run $run ==="
+        check kernelbench syscall
+        check kernelbench fork
+        check kernelbench open
+        check kernelbench io "$scratch/io"
+        rm -f "$scratch/io"
+    done
+    check kernelbench fd
+    check iopermtest
+    if [ "$failures" -ne 0 ]; then echo "=== Kernel diagnostics ==="; dmesg | tail -n 100; fi
+    check x87test quick
+    check x87test bench
+    check x87test fsck
+    echo '=== Memory after tests (includes caches) ==='; cat /proc/meminfo
+    echo "=== Finished: $failures failures ==="
+    return "$failures"
+}
+run > "$log" 2>&1; rc=$?; cat "$log"; sync; exit "$rc"

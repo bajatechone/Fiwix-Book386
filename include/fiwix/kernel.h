@@ -112,9 +112,9 @@ extern struct kernel_stat kstat;
 unsigned int get_last_boot_addr(unsigned int, unsigned int);
 void multiboot(unsigned int, unsigned int);
 void start_kernel(unsigned int, unsigned int, unsigned int);
-void stop_kernel(void);
+void stop_kernel(void) __attribute__((noreturn));
 void init_init(void);
-void cpu_idle(void);
+void cpu_idle(void) __attribute__((noreturn));
 
 
 #ifdef CUSTOM_KERNEL_H

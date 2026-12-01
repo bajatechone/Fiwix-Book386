@@ -9,6 +9,7 @@
 #define MEM_CUSTOM_ALLOCATOR 1
 #define MEM_CUSTOM_FREE(x) kfree((unsigned int)x)
 #define MEM_CUSTOM_MALLOC(x) (void *)kmalloc(x)
+void *my_calloc(__size_t n, __size_t size);
 #define MEM_CUSTOM_CALLOC my_calloc
 
 #define memcpy memcpy_b

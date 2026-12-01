@@ -1,0 +1,3 @@
+#define PAGE_SIZE 4096U
+#define PAGE_MASK (~(PAGE_SIZE-1U))
+#define PAGE_OFFSET 0xc0000000U

@@ -1,101 +1,123 @@
-Fiwix
-=====
-Fiwix is an operating system kernel written from scratch, based on the UNIX architecture and fully focused on being POSIX compatible. It is designed and developed mainly as a hobby OS and, since it serves also for educational purposes, the kernel code is kept as simple as possible for the benefit of students and OS enthusiasts. It is small in size (less than 50K lines of code), runs on the i386 hardware platform and is compatible with a good base of existing GNU applications.
+# Fiwix-Book386
 
-Features
---------
- - Written in ANSI C language (Assembly used only in the needed parts).
- - GRUB Multiboot Specification v1 compliant.
- - Full 32bit protected mode non-preemptive kernel.
- - For i386 processors and higher.
- - Preemptive multitasking.
- - POSIX-compliant (mostly).
- - Process groups, sessions and job control.
- - Interprocess communication with pipes, signals and UNIX-domain sockets.
- - UNIX System V IPC (semaphores, message queues and shared memory).
- - BSD file locking mechanism (POSIX restricted to file and advisory only).
- - Virtual memory splits (user/kernel): 3GB/1GB and 2GB/2GB.
- - Demand paging with Copy-On-Write feature.
- - Linux 2.0 i386 ABI system calls compatibility (mostly).
- - ELF-i386 executable format support (statically and dynamically linked).
- - Round Robin based scheduler algorithm (no priorities yet).
- - VFS abstraction layer.
- - Kexec support with Multiboot Specification v1 and Linux boot protocols.
- - EXT2 filesystem support with 1KB, 2KB and 4KB block sizes.
- - Minix v1 and v2 filesystem support.
- - Linux-like PROC filesystem support (read only).
- - PIPE pseudo-filesystem support.
- - ISO9660 filesystem support with Rock Ridge extensions.
- - RAMdisk device support.
- - Initial RAMdisk (initrd) image support.
- - Networking support with the integration of lwIP into the kernel (BETA).
- - SVGAlib based applications support.
- - PCI local bus support.
-   - QEMU/Bochs Graphics Adapter.
-   - PCI serial devices.
-   - PCI ATA controllers.
-   - Realtek RTL8139 network adapter.
- - UNIX98 pseudoterminals (pty) and devpts filesystem support.
- - Virtual consoles support (up to 12).
- - Keyboard driver with Linux keymaps support.
- - PS/2 mouse support.
- - Framebuffer device support for VESA VBE 2.0+ compliant graphic cards.
- - Framebuffer console (fbcon) support.
- - Serial port (RS-232) driver support.
- - Remote serial console support.
- - QEMU Bochs-style debug console support.
- - Parallel port printer driver support.
- - Basic implementation of a Pseudo-Random Number Generator.
- - Floppy disk device driver and DMA management.
- - IDE/ATA ATAPI CD-ROM device driver.
- - IDE/ATA hard disk device driver.
+**Work in progress.** A fork of Jordi Sanfeliu's Fiwix kernel for the 40 MHz
+386SX Book386. The initial target is a 16 MiB machine with IDE storage and
+an optional 80387SX. The current branch integrates the V047 performance
+preview (v0.4.0-pre7), the RTL8019AS driver v0.2.0, and x87 emulation v0.8.0.
 
-Compiling
----------
-The command needed to build the Fiwix kernel is `make clean ; make`.  This will create two the files in the root directory of the source code tree: **fiwix** (the kernel itself) and **System.map.gz** (the symbol table).
+The fork retains the Git history of [upstream Fiwix](https://github.com/mikaku/Fiwix)
+through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
+[upstream README](README.upstream.md) for the original kernel overview.
 
-Before compiling you might want to tweak the kernel configuration by changing the default values in `include/fiwix/config.h` and `include/fiwix/limits.h`.
+## Book386 changes
 
-Keep in mind that the kernel doesn't do anything on its own, you need to create a user-space environment to make use of it. Upon booting, the kernel mounts the root filesystem and tries to run `/sbin/init` on it, so you would need to provide this program yourself.  Fortunately, [FiwixOS](https://www.fiwix.org/downloads.html) provides a full user-space UNIX-like environment to test the Fiwix kernel.
+| Area | What the fork adds |
+| --- | --- |
+| ISA Ethernet | RTL8019AS and NE2000 support through lwIP, including ISA Plug and Play activation, station address and card SRAM checks, and 8-bit and 16-bit programmed I/O transfers. |
+| 386 compatibility | Optional user-mode `CMPXCHG` emulation on a 386 for compatible binaries that use that instruction. |
+| Floating point | A Berkeley SoftFloat-backed x87 fallback when the machine has no FPU. It covers 80-bit arithmetic, rounding and exception handling, environment save and restore, signal-state snapshots, and selected transcendental operations. A detected hardware coprocessor uses the native path. The experimental x87-to-integer bridge is disabled by default. |
+| RAM and process overhead | Faster copy and fill routines, compact physical-page records, reclaimable buffer descriptor slabs, allocator and page-cache changes, and tighter boot memory reporting. Per-process descriptor and signal data are allocated as needed. A single hardware TSS replaces per-process TSS entries, with I/O permission maps allocated on demand. The default limits are 64 process slots, 256 descriptors per process, and 1,024 system-wide open-file entries. |
+| Serial console | Keeps queued output in order with bounded transmit waits, and includes console regression tests. |
+| Experimental swap | Demand paging for anonymous memory to a marked IDE scratch partition, with swap-slot reference tracking across fork, copy-on-write, exit, and unmap. Zero-page discard and cross-process eviction at safe points reduce pressure. `/proc/swapcheck` audits live PTEs and slot ownership. `swapoff` recovers clean buffers when it needs headroom, revalidates mappings around disk I/O, and keeps swap enabled if the remaining pages cannot fit. |
 
-Installing
-----------
-You can proceed to install FiwixOS on a hard disk either by booting from the CD-ROM or from a floppy. If you chosen the latter, you will also need the Installation CD-ROM inserted in order to install the packages that form all the system environment.
+## Build the kernel
 
-Let the system boot and when you are ready, just type `install.sh`.
+Use a Linux x86-64 host with GNU GCC capable of generating `-m32` code, GNU
+binutils, GNU Make, Bash, Python 3, and standard tools such as `tar` and `gzip`.
+On Debian, Ubuntu, or Pop!_OS, install the build tools if needed.
 
-The minimal hardware requirements are as follows:
+```sh
+sudo apt install build-essential binutils python3
+make -j4
+make check
+make book386-tests
+```
 
- - Standard IBM PC-AT architecture.
- - i386 processor (with floating-point processor).
- - 4MB of RAM memory (128MB recommended).
- - IDE/ATAPI CD-ROM or floppy disk (3.5", 1.44MB).
- - 1GB ATA hard disk.
+The kernel build writes `fiwix` and `System.map.gz` in the source root. The
+default build uses i386 instructions and links without host 32-bit C
+libraries or `libgcc`. The source tree contains lwIP and SoftFloat, so the
+build can run offline. Run `make clean` before rebuilding with a changed
+configuration.
 
-Please keep in mind that this is a kernel in its very early stages and may well have serious bugs and broken features which have not yet been identified or resolved.
+`make check` inspects the linked ELF32/i386 kernel and runs the allocator,
+paging, swap-slot, swap-probe and x87 host regressions. The x87 harness links a
+host build of SoftFloat using the kernel's 8086 specialization. These tests
+exercise kernel code through host fixtures. `make book386-tests` builds the
+test commands and the x87 capture tool in `build/book386-tests/bin/` for use
+inside FiwixOS.
 
-Let me repeat that.
+## Boot and test in 86Box
 
-Please keep in mind that this is a kernel in its very early stages and may well have serious bugs and broken features which have not yet been identified or resolved.
+Use a working FiwixOS installation with a Multiboot v1 loader such as GRUB.
+Copy `fiwix` to the existing Multiboot kernel path on a copy of the FiwixOS
+boot disk, usually `/fiwix` or `/boot/fiwix`. Keep that installation's root
+device and boot settings. The stock two-partition IDE test image uses
+`root=/dev/hda2 ro`. The message `mounted root device (ext2 filesystem)`
+reports a successful mount. Fiwix then starts `/sbin/init` from the root
+filesystem. A FiwixOS installation provides the userland for these tests.
 
-			*****************************
-			*** USE AT YOUR OWN RISK! ***
-			*****************************
+Copy the contents of `build/book386-tests/bin/` into the guest's `/bin`.
+For the default kernel configuration, create `/var/tmp/x87-signal-enabled`
+and `/var/tmp/x87-trans-enabled` in the guest to enable the corresponding
+test groups. Set the FPU to absent in 86Box when testing the software path.
+For the optional read-only filesystem check, run the following on a host with
+`e2fsprogs` and copy the two generated files into the guest's `/var/tmp`.
 
-References
-----------
-- [Website](https://www.fiwix.org)
-- [IRC](https://web.libera.chat/)
-- [Mailing List](https://lists.sourceforge.net/lists/listinfo/fiwix-general)
+```sh
+bash tools/book386/make-fsck-fixture.sh x87-fsck.img x87-fsck-reference.txt
+```
 
-License
--------
-Fiwix is free software licensed under the terms of the MIT License, see the LICENSE file for more details.  
-Copyright (C) 2018-2026, Jordi Sanfeliu.
+To exercise swap, create an empty raw test disk with the expected marker.
+Attach it as the primary IDE slave (CHS 134/16/63). The kernel only probes the
+marked scratch partition at `/dev/hdb1` and expects 65,520 KiB of usable swap.
 
-Credits
--------
-Fiwix was created by [Jordi Sanfeliu](https://www.fibranet.cat).  
-You can contact me at [jordi@fibranet.cat](mailto:jordi@fibranet.cat).
-See also the LICENSE file for a list of contributors.
+```sh
+python3 tools/book386/swapdisk.py create book386-swap.img
+```
 
+In the guest, run `kerneltest`, then the following commands as root. Each
+`swaptest` writes a log under `/var/tmp/` and checks the data and the slot
+audit. `swaptest 16 drain` checks live `swapoff` and re-enables swap.
+
+```sh
+swaptest 16 full
+swaptest 32 basic
+swaptest 12 global
+swaptest 16 drain
+swaptest 48 basic
+swaptest 64 basic
+```
+
+For x87 capture and comparison, see the [80387 conformance guide](tools/book386/x87/conformance/README.md).
+
+## Validation status
+
+The V047 development image passed these tests on the 16 MiB 386SX
+configuration in 86Box. Times are from that run.
+
+| Workload | Result |
+| --- | --- |
+| 16 MiB with fork, copy-on-write, pipe and unmap | Pass, 58.671 s |
+| 32 MiB basic | Pass, 133.848 s |
+| Two 12 MiB processes | Pass, 94.446 s with 1,716 cross-process page-outs |
+| Live swap drain | Pass, 37.663 s with 2,111 page-ins |
+| 48 MiB and 64 MiB basic | Pass, 211.208 s and 288.905 s |
+
+The swap runs reported no slot mismatches or swap I/O errors. The V047 guest
+kernel suite reported zero failures, including the x87 tests and a read-only
+ext2 fixture check. The source fork has its own clean build and host checks.
+A guest boot of that rebuilt kernel and validation on physical Book386
+hardware are pending.
+
+Open work includes networking under swap pressure, deliberate RAM and swap
+exhaustion recovery, and comparison with a physical 80387. The x87 host mock
+matched 926 of 934 cases against a modern x87 reference, with eight differences
+under review. Swap currently supports the dedicated marked ATA partition.
+Audio support is planned.
+
+## License
+
+Fiwix is licensed under the [MIT License](LICENSE). Upstream notices and
+credits are retained. The bundled [Berkeley SoftFloat](softfloat/COPYING.txt)
+uses the BSD 3-Clause License. lwIP's BSD license and notices are included in
+the original upstream `lwip-STABLE-2_2_1_RELEASE.tar.gz` source archive.

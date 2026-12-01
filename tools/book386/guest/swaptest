@@ -1,0 +1,47 @@
+#!/bin/bash
+# The global swap-free delta alone is not a leak detector. Check every live PTE.
+mb=${1:-16}; mode=${2:-basic}
+case "$mode" in basic|full|global|drain) ;; *) echo 'Usage: swaptest SIZE [basic|full|global|drain]'; exit 2;; esac
+case "$mb" in 9|12|16|20|24|28|32|48|64) ;; *) echo 'Usage: swaptest 9|12|16|20|24|28|32|48|64'; exit 2;; esac
+log=/var/tmp/swaptest.log
+get(){ awk -v field="$1:" '$1==field {print $2}' /proc/meminfo; }
+audit(){ local file=$1 i; for i in 1 2 3; do cat /proc/swapcheck > "$file" || return 1; grep -q '^SwapAudit: BUSY$' "$file" || break; sleep 1; done; grep -q '^SwapAudit: PASS$' "$file"; }
+pre=/var/tmp/swapcheck-before.$$; post=/var/tmp/swapcheck-after.$$
+trap 'rm -f "$pre" "$post"' EXIT
+{ echo "=== V047 anonymous swap pressure: $mb MiB ($mode) ==="; date; uname -a; cat /proc/meminfo; } > "$log"
+sync
+if [ "$(get SwapTotal)" != 65520 ] || [ "$(get SwapTransportProbe)" != 1 ]; then echo 'STOP: experimental paging disk not active' | tee -a "$log"; exit 2; fi
+if ! audit "$pre"; then cat "$pre" | tee -a "$log"; echo 'STOP: initial audit not clean' | tee -a "$log"; exit 4; fi
+{ echo '=== Ownership before ==='; cat "$pre"; } >> "$log"
+before_remote=$(get SwapRemotePagesOut); before_out=$(get SwapPagesOut); before_in=$(get SwapPagesIn); before_free=$(get SwapFree); before_err=$(get SwapIOErrors)
+cat "$log"
+if [ "$mode" != full ]; then
+ { time swappressure "$mb" "$mode"; } 2>&1 | tee -a "$log"
+else
+ { time swappressure "$mb"; } 2>&1 | tee -a "$log"
+fi
+statuses=("${PIPESTATUS[@]}"); rc=${statuses[0]}
+if [ "${statuses[1]:-1}" -ne 0 ] && [ "$rc" -eq 0 ]; then rc=7; fi
+audit "$post"; ar=$?
+after_remote=$(get SwapRemotePagesOut); after_out=$(get SwapPagesOut); after_in=$(get SwapPagesIn); after_free=$(get SwapFree); after_err=$(get SwapIOErrors)
+{
+ echo "swappressure exit=$rc"; cat /proc/meminfo
+ echo "Pages out delta=$((after_out-before_out)); pages in delta=$((after_in-before_in))"
+ echo "Remote pages out delta=$((after_remote-before_remote))"
+ echo "Global free swap delta=$((after_free-before_free)) KiB (not a leak test)"
+ echo '=== Ownership after ==='; cat "$post"
+ if [ "$mode" = drain ] && [ "$rc" -eq 16 ]; then echo 'FAIL: live swapoff refused (retained data verified)';
+ elif [ "$rc" -ne 0 ]; then echo 'FAIL: guest workload';
+ elif [ "$after_err" != "$before_err" ]; then echo 'FAIL: swap I/O error'; rc=5;
+ elif [ "$after_out" -le "$before_out" ] || [ "$after_in" -le "$before_in" ]; then echo 'FAIL: no proven page-out AND page-in'; rc=3;
+ elif [ "$mode" = global ] && [ "$after_remote" -le "$before_remote" ]; then echo 'FAIL: no proven remote page eviction'; rc=8;
+ elif [ "$ar" -ne 0 ]; then echo 'FAIL: swap ownership audit not clean'; rc=4;
+ else echo "PASS: $mode paging, data verified and exact swap ownership audit clean"; fi
+ # The separate drain mode exercises live pages; this toggles empty swap.
+ if [ "$mode" != drain ] && [ "$rc" -eq 0 ] && [ "$(get SwapFree)" = 65520 ]; then
+  swapctl off && [ "$(get SwapTotal)" = 0 ] && swapctl on && [ "$(get SwapFree)" = 65520 ] || rc=6
+ fi
+ echo "=== Finished: exit=$rc ==="; dmesg | tail -n 80
+} >> "$log" 2>&1
+cp "$log" "/var/tmp/swaptest-$mb-$mode.log"
+sync; cat "$log"; exit "$rc"

@@ -6,3 +6,14 @@ include/fiwix/custom_limits.h
 include/fiwix/custom_kernel.h
 include/fiwix/custom_system.h
 net/lwip/liblwip.a
+
+# Generated Book386 build files
+/include/fiwix/version.h
+/net/lwip-STABLE-*/
+/softfloat/build/*/softfloat.a
+/build/book386-tests/
+/tools/book386/x87/conformance/X87CAP.COM
+/tools/book386/x87/conformance/x87-capture
+/tools/book386/x87/conformance/modern-reference.bin
+/tools/book386/x87/conformance/mock-capture.bin
+/tools/book386/x87/conformance/SHA256SUMS

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Exercise the kernel algorithms with the archived V047 host fixtures.
+set -euo pipefail
+
+book386=$(cd -- "$(dirname -- "$0")" && pwd)
+root=$(cd -- "$book386/../.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+
+mkdir "$scratch/tests"
+cp "$book386"/host/test-*.c "$scratch/tests/"
+for source in mm/swap-paging.inc mm/swap-slots.inc mm/swap-audit.inc mm/swap-probe.inc \
+              fs/buffer-slab.inc fs/clean-buffers.inc; do
+    ln -s "$root/$source" "$scratch/"
+done
+# Test the VMA teardown path directly from the current kernel.
+awk '/^void release_binary\(/ { exit } /^void free_vma_pages\(/ { copying=1 } copying' \
+    "$root/mm/mmap.c" > "$scratch/free-vma.inc"
+test -s "$scratch/free-vma.inc"
+
+for source in "$scratch"/tests/test-*.c; do
+    name=$(basename "$source" .c)
+    gcc -O2 -DNATIVE_TEST -fno-pie -no-pie \
+        -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast "$source" -o "$scratch/$name"
+    "$scratch/$name"
+    printf 'PASS %s\n' "$name"
+done
+
+bash "$book386/x87/tests/run-host.sh" --real "$root/softfloat"

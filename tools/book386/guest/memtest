@@ -1,0 +1,16 @@
+#!/bin/bash
+# Separate opt-in pressure test; run only after kerneltest completes.
+mb=${1:-9}
+case "$mb" in 1|2|3|4|5|6|7|8|9|10|11|12) ;; *) echo 'Usage: memtest 1..12 (MiB)'; exit 2;; esac
+log=/var/tmp/memtest.log
+# Save diagnostics to disk before deliberately stressing the allocator.
+{ echo "=== Anonymous RAM pressure: $mb MiB ==="; date; cat /proc/meminfo; } > "$log"
+sync
+cat "$log"
+# Keep the benchmark's output on the console; append its completion status.
+{ time mempressure "$mb"; } >> "$log" 2>&1
+rc=$?
+{ echo "mempressure $mb MiB exit=$rc"; cat /proc/meminfo; dmesg | tail -n 60; } >> "$log"
+sync
+cat "$log"
+exit "$rc"
