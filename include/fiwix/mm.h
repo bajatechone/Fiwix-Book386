@@ -13,7 +13,7 @@
 #include <fiwix/process.h>
 
 /* convert from physical to virtual the addresses below PAGE_OFFSET only */
-#define P2V(addr)		(addr < PAGE_OFFSET ? addr + PAGE_OFFSET : addr)
+#define P2V(addr)		((addr) < PAGE_OFFSET ? (addr) + PAGE_OFFSET : (addr))
 
 #define V2P(addr)		(addr - PAGE_OFFSET)
 
@@ -39,10 +39,10 @@
 struct page {
 	int page;		/* page number */
 	int count;		/* usage counter */
-	int flags;
+	unsigned short int flags;
+	__dev_t dev;	/* device where file resides */
 	__ino_t inode;		/* inode of the file */
 	__off_t offset;		/* file offset */
-	__dev_t dev;		/* device where file resides */
 	char *data;		/* page contents */
 	struct page *prev_hash;
 	struct page *next_hash;
@@ -116,5 +116,25 @@ void mm_stats(void);
 
 /* swapper.c */
 int kswapd(void);
+extern int perf_swap_probe_status;
+#define PERF_SWAP_PTE 0x400U
+#define PERF_PTE_SWAPPED(e) (((e) & (PAGE_PRESENT|PERF_SWAP_PTE)) == PERF_SWAP_PTE)
+unsigned int perf_swap_total(void);
+unsigned int perf_swap_free(void);
+unsigned int perf_swap_reads(void);
+unsigned int perf_swap_writes(void);
+unsigned int perf_swap_errors(void);
+unsigned int perf_swap_reclaims(void);
+unsigned int perf_swap_empty(void);
+unsigned int perf_swap_remote(void);
+unsigned int perf_swap_zero(void);
+int perf_swap_audit(char *);
+void perf_swap_purge_current(void);
+void perf_swap_put(unsigned int);
+int perf_swap_dup(unsigned int);
+int perf_swap_in(unsigned int, struct vma *);
+void perf_swap_reclaim(unsigned int, unsigned int, unsigned int);
+int sys_swapon(const char *, int);
+int sys_swapoff(const char *);
 
 #endif /* _FIWIX_MEMORY_H */

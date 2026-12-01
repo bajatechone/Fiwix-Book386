@@ -15,6 +15,8 @@
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
 #include <fiwix/stddef.h>
+#include <fiwix/proc-aux.h>
+#include <fiwix/math-aux.h>
 
 struct proc *proc_table;
 struct proc *current;
@@ -177,12 +179,24 @@ int is_orphaned_pgrp(__pid_t pgid)
 struct proc *get_proc_free(void)
 {
 	struct proc *p = NULL;
+	struct proc_aux *aux;
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+    struct math387_state *math_aux;
+#endif
 
 	if(free_proc_slots <= SAFE_SLOTS && !IS_SUPERUSER) {
 		printk("WARNING: %s(): the remaining slots are only for root user!\n", __FUNCTION__);
 		return NULL;
 	}
 
+	/* Allocate before locking: kmalloc can sleep under memory pressure. */
+	if(!(aux = proc_aux_new())) return NULL;
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+    if(!(math_aux = perf_math_new())) {
+        kfree((unsigned int)aux);
+        return NULL;
+    }
+#endif
 	lock_resource(&slot_resource);
 
 	if(proc_pool_head) {
@@ -192,16 +206,31 @@ struct proc *get_proc_free(void)
 		proc_pool_head = proc_pool_head->next;
 
 		free_proc_slots--;
+		proc_aux_bind(p, aux);
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+        p->math387_signal = math_aux;
+#endif
 	} else {
 		printk("WARNING: %s(): no more slots free in proc table!\n", __FUNCTION__);
 	}
 
 	unlock_resource(&slot_resource);
+	if(!p) {
+        kfree((unsigned int)aux);
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+        kfree((unsigned int)math_aux);
+#endif
+    }
 	return p;
 }
 
 void release_proc(struct proc *p)
 {
+	struct proc_aux *aux = p->aux;
+	unsigned char *io0 = p->io_perm[0], *io1 = p->io_perm[1];
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+    struct math387_state *math_aux = p->math387_signal;
+#endif
 	lock_resource(&slot_resource);
 
 	/* remove a process from the proc_table */
@@ -224,6 +253,12 @@ void release_proc(struct proc *p)
 	free_proc_slots++;
 
 	unlock_resource(&slot_resource);
+	kfree((unsigned int)aux);
+	if(io0) kfree((unsigned int)io0);
+	if(io1) kfree((unsigned int)io1);
+#if defined(CONFIG_MATH_EMULATION) && defined(CONFIG_MATH_SIGNAL_CONTEXT)
+    kfree((unsigned int)math_aux);
+#endif
 }
 
 int get_unused_pid(void)
@@ -283,6 +318,7 @@ struct proc *kernel_process_arg(const char *name, int (*fn)(void *), void *arg)
 	struct proc *p;
 
 	p = get_proc_free();
+	if(!p) return NULL;
 	proc_slot_init(p);
 	p->pid = get_unused_pid();
 	p->ppid = &proc_table[IDLE];
@@ -322,13 +358,10 @@ void proc_slot_init(struct proc *p)
 	p->prev_run = p->next_run = NULL;
 	unlock_resource(&slot_resource);
 
-	memset_b(&p->tss, 0, sizeof(struct i386tss) - IO_BITMAP_SIZE);
-	p->tss.io_bitmap_addr = offsetof(struct i386tss, io_bitmap);
-
-	/* I/O permissions are not inherited by the child */
-	memset_l(&p->tss.io_bitmap, ~0, IO_BITMAP_SIZE / sizeof(unsigned int));
-
-	p->tss.io_bitmap[IO_BITMAP_SIZE] = ~0;	/* extra byte must be all 1's */
+	memset_b(&p->tss, 0, sizeof(struct i386tss));
+	p->tss.io_bitmap_addr = 0xffffU;
+	/* Preserve Fiwix's existing non-inheritance behavior. */
+	p->io_perm[0] = p->io_perm[1] = NULL;	/* extra byte must be all 1's */
 	p->state = PROC_IDLE;
 }
 
@@ -351,4 +384,5 @@ void proc_init(void)
 		free_proc_slots++;
 	} while(n--);
 	proc_table_head = proc_table_tail = NULL;
+	printk("perf: process aux=%d bytes, allocated per live process; slots=%d\n", sizeof(struct proc_aux), free_proc_slots);
 }

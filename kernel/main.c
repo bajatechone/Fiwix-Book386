@@ -116,6 +116,7 @@ void start_kernel(unsigned int magic, unsigned int info, unsigned int last_boot_
 	 * it won't be placed in the running queue.
 	 */
 	current = get_proc_free();
+	if(!current) PANIC("Cannot allocate idle process.\n");
 	proc_slot_init(current);
 	set_tss(current);
 	load_tr(TSS);
@@ -125,6 +126,7 @@ void start_kernel(unsigned int magic, unsigned int info, unsigned int last_boot_
 
 	/* PID 1 is for the INIT process */
 	init = get_proc_free();
+	if(!init) PANIC("Cannot allocate init process.\n");
 	proc_slot_init(init);
 	init->pid = get_unused_pid();
 

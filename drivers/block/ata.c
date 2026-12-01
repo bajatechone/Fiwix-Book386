@@ -739,9 +739,7 @@ void ata_end_request(struct ide *ide)
 			} else {
 				wakeup(br);
 			}
-			if(br->errno < 0) {
-				return;
-			}
+			/* Continue servicing the queue after reporting a failed request. */
 		}
 		if(br->next) {
 			run_blk_request(br->device);

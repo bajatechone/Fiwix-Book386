@@ -19,6 +19,7 @@
 #include <fiwix/devices.h>
 #include <fiwix/locks.h>
 #include <fiwix/mm.h>
+#include <fiwix/buffer.h>
 #include <fiwix/mman.h>
 #include <fiwix/fs_proc.h>
 #include <fiwix/cpu.h>
@@ -272,6 +273,12 @@ int data_proc_locks(char *buffer, __pid_t pid)
 	return size;
 }
 
+int data_proc_swapcheck(char *buffer, __pid_t pid)
+{
+    (void)pid;
+    return perf_swap_audit(buffer);
+}
+
 int data_proc_meminfo(char *buffer, __pid_t pid)
 {
 	struct page *pg;
@@ -292,15 +299,32 @@ int data_proc_meminfo(char *buffer, __pid_t pid)
 	size = 0;
 	size += sprintk(buffer + size, "        total:    used:    free:  shared: buffers:  cached:\n");
 	size += sprintk(buffer + size, "Mem:  %8u %8u %8u %8u %8u %8u\n", kstat.total_mem_pages << PAGE_SHIFT, (kstat.total_mem_pages << PAGE_SHIFT) - (kstat.free_pages << PAGE_SHIFT), kstat.free_pages << PAGE_SHIFT, kstat.shared * 1024, kstat.buffers_size * 1024, kstat.cached * 1024);
-	size += sprintk(buffer + size, "Swap: %8u %8u %8u\n", 0, 0, 0);
+	size += sprintk(buffer + size, "Swap: %8u %8u %8u\n", perf_swap_total()<<PAGE_SHIFT, (perf_swap_total()-perf_swap_free())<<PAGE_SHIFT, perf_swap_free()<<PAGE_SHIFT);
 	size += sprintk(buffer + size, "MemTotal: %9d kB\n", kstat.total_mem_pages << 2);
 	size += sprintk(buffer + size, "MemFree:  %9d kB\n", kstat.free_pages << 2);
 	size += sprintk(buffer + size, "MemShared:%9d kB\n", kstat.shared);
 	size += sprintk(buffer + size, "Buffers:  %9d kB\n", kstat.buffers_size);
 	size += sprintk(buffer + size, "Cached:   %9d kB\n", kstat.cached);
-	size += sprintk(buffer + size, "SwapTotal:%9d kB\n", 0);
-	size += sprintk(buffer + size, "SwapFree: %9d kB\n", 0);
+	size += sprintk(buffer + size, "SwapTotal:%9d kB\n", perf_swap_total()<<2);
+	size += sprintk(buffer + size, "SwapFree: %9d kB\n", perf_swap_free()<<2);
+        size += sprintk(buffer + size, "SwapPagesOut: %u\n", perf_swap_writes());
+        size += sprintk(buffer + size, "SwapPagesIn: %u\n", perf_swap_reads());
+        size += sprintk(buffer + size, "SwapIOErrors: %u\n", perf_swap_errors());
+        size += sprintk(buffer + size, "SwapReclaimCalls: %u\n", perf_swap_reclaims());
+        size += sprintk(buffer + size, "SwapReclaimNoVictim: %u\n", perf_swap_empty());
+        size += sprintk(buffer + size, "SwapRemotePagesOut: %u\n", perf_swap_remote());
+        size += sprintk(buffer + size, "SwapZeroPagesReclaimed: %u\n", perf_swap_zero());
 	size += sprintk(buffer + size, "Dirty:    %9d kB\n", kstat.dirty_buffers);
+    {
+        unsigned int pages, objects;
+        unsigned int clean = perf_clean_buffer_pages();
+        perf_buffer_slab_stats(&pages, &objects);
+        size += sprintk(buffer + size, "BufferDescriptorPages: %d kB\n", pages << 2);
+        size += sprintk(buffer + size, "BufferDescriptorObjects: %d\n", objects);
+        size += sprintk(buffer + size, "SwapTransportProbe: %d\n", perf_swap_probe_status);
+        size += sprintk(buffer + size, "CleanBuffersReclaimable: %d kB\n", clean << 2);
+        size += sprintk(buffer + size, "MemAvailableEstimate: %d kB\n", (kstat.free_pages + clean) << 2);
+    }
 	return size;
 }
 
@@ -764,11 +788,13 @@ int data_proc_pid_cmdline(char *buffer, __pid_t pid)
 		}
 		offset = (int)p->argv & ~PAGE_MASK;
 		addr = get_mapped_addr(p, (int)p->argv) & PAGE_MASK;
+                if(!addr) return size;
 		addr = P2V(addr);
 		argv = (char **)(addr + offset);
 		for(n = 0; n < p->argc && (int)argv[n]; n++) {
 			offset = (int)argv[n] & ~PAGE_MASK;
 			addr = get_mapped_addr(p, (int)argv[n]) & PAGE_MASK;
+                if(!addr) return size;
 			addr = P2V(addr);
 			arg = (char *)(addr + offset);
 			if(size + strlen(arg) < (PAGE_SIZE - 1)) {
@@ -814,11 +840,13 @@ int data_proc_pid_environ(char *buffer, __pid_t pid)
 		}
 		offset = (int)p->envp & ~PAGE_MASK;
 		addr = get_mapped_addr(p, (int)p->envp) & PAGE_MASK;
+                if(!addr) return size;
 		addr = P2V(addr);
 		envp = (char **)(addr + offset);
 		for(n = 0; n < p->envc && (int)envp[n]; n++) {
 			offset = (int)envp[n] & ~PAGE_MASK;
 			addr = get_mapped_addr(p, (int)envp[n]) & PAGE_MASK;
+                if(!addr) return size;
 			addr = P2V(addr);
 			env = (char *)(addr + offset);
 			if(size + strlen(env) < (PAGE_SIZE - 1)) {

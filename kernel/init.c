@@ -61,7 +61,7 @@ void init_init(void)
 		goto init_init__die;
 	}
 	init->rss++;
-	memcpy_b(pgdir, kpage_dir, PAGE_SIZE);
+	memcpy_l(pgdir, kpage_dir, PAGE_SIZE / 4);
 	init->tss.cr3 = V2P((unsigned int)pgdir);
 
 	init->ppid = &proc_table[IDLE];
@@ -75,8 +75,8 @@ void init_init(void)
 	init->uid = init->gid = 0;
 	init->euid = init->egid = 0;
 	init->suid = init->sgid = 0;
-	memset_b(init->fd, 0, sizeof(init->fd));
-	memset_b(init->fd_flags, 0, sizeof(init->fd_flags));
+	memset_b(init->fd, 0, OPEN_MAX * sizeof(unsigned short int));
+	memset_b(init->fd_flags, 0, OPEN_MAX * sizeof(unsigned char));
 	init->root = current->root;
 	init->pwd = current->pwd;
 	strcpy(init->argv0, init_argv[0]);

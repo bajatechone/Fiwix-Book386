@@ -10,6 +10,7 @@
 #include <fiwix/kernel.h>
 #include <fiwix/limits.h>
 #include <fiwix/sleep.h>
+#include <fiwix/syscalls.h>
 #include <fiwix/sched.h>
 #include <fiwix/signal.h>
 #include <fiwix/process.h>
@@ -65,7 +66,7 @@ int sleep(void *address, int state)
 {
 	unsigned int flags;
 	struct proc **h;
-	int signum, i;
+	int signum, i, swap_safe;
 
 	if(current->pid == IDLE) {
 		PANIC("%s() was called within IRQ context.\n", __FUNCTION__);
@@ -106,7 +107,13 @@ int sleep(void *address, int state)
 	}
 	not_runnable(current, PROC_SLEEPING);
 
+    /* These three syscall sleeps retain no physical alias of anonymous
+     * user memory. All other kernel sleeps are deliberately ineligible. */
+    swap_safe=!(current->flags&PF_KPROC) && state==PROC_INTERRUPTIBLE &&
+        (address==(void *)&sys_wait4 || address==(void *)&sys_nanosleep || address==(void *)&sys_pause);
+    if(swap_safe) current->flags|=PF_SWAPSAFE;
 	do_sched();
+    if(swap_safe) current->flags&=~PF_SWAPSAFE;
 
 	signum = 0;
 	if(state == PROC_INTERRUPTIBLE) {

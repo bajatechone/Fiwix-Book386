@@ -147,9 +147,11 @@ unsigned int bl_malloc(__size_t size)
 
 	for(level = 0; bl_blocksize[level] < size; level++);
 
-	kstat.buddy_low_count[level]++;
-	kstat.buddy_low_mem_requested += bl_blocksize[level];
 	block = allocate(size);
+	if(block) {
+		kstat.buddy_low_count[level]++;
+		kstat.buddy_low_mem_requested += bl_blocksize[level];
+	}
 	return block ? (unsigned int)(block + 1) : 0;
 }
 

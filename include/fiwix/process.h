@@ -43,6 +43,9 @@ struct vma {
 #define PF_NOTINTERRUPT	0x00000008	/* non-interruptible sleeping */
 #define PF_LWIPINTR	0x00000010	/* simulates SYS_ARCH_INTR in lwIP */
 
+#define PF_SWAPSAFE 0x00000020U /* parked at a verified user boundary */
+#define PF_SWAPPIN  0x00000040U /* remote paging: scheduler must skip */
+
 #define MMAP_START	0x40000000	/* mmap()s start at 1GB */
 #define IS_SUPERUSER	(current->euid == 0)
 
@@ -100,19 +103,33 @@ struct i386tss {
 	unsigned int ldt;
 	unsigned short int debug_trap;
 	unsigned short int io_bitmap_addr;
-	unsigned char io_bitmap[IO_BITMAP_SIZE + 1];
 };
+
+/* Hardware TSS only: one per uniprocessor kernel, not per process slot. */
+struct i386_hw_tss {
+    struct i386tss state;
+    unsigned char io_bitmap[IO_BITMAP_SIZE + 1];
+};
+typedef char perf_tss_header_size[(sizeof(struct i386tss) == 104) ? 1 : -1];
+void perf_sync_ioperm(void);
 
 #ifdef CONFIG_MATH_EMULATION
 #include <fiwix/math387-state.h>
 #endif
 
+struct proc_aux {
+    unsigned short int fd[OPEN_MAX];
+    unsigned char fd_flags[OPEN_MAX];
+    struct sigcontext sc[NSIG];
+};
+
 struct proc {
 	struct i386tss tss;
+	unsigned char *io_perm[2];
 #ifdef CONFIG_MATH_EMULATION
 	struct math387_state math387;
 #ifdef CONFIG_MATH_SIGNAL_CONTEXT
-	struct math387_state math387_signal[NSIG];
+	struct math387_state *math387_signal;
 	unsigned int math387_signal_valid;
 #endif
 #endif
@@ -137,8 +154,9 @@ struct proc {
 	unsigned short int egid;	/* effective group ID */
 	unsigned short int suid;	/* saved user ID */
 	unsigned short int sgid;	/* saved group ID */
-	unsigned short int fd[OPEN_MAX];
-	unsigned char fd_flags[OPEN_MAX];
+	struct proc_aux *aux;
+	unsigned short int *fd;
+	unsigned char *fd_flags;
 	struct inode *root;
 	struct inode *pwd;		/* process working directory */
 	unsigned int entry_address;
@@ -156,7 +174,7 @@ struct proc {
 	__sigset_t sigblocked;
 	__sigset_t sigexecuting;
 	struct sigaction sigaction[NSIG];
-	struct sigcontext sc[NSIG];	/* each signal has its own context */
+	struct sigcontext *sc;	/* storage allocated with process */
 	unsigned int sp;		/* current process' stack frame */
 	struct rusage usage;		/* process resource usage */
 	struct rusage cusage;		/* children resource usage */

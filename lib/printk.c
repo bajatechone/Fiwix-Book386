@@ -9,6 +9,7 @@
 #include <fiwix/kernel.h>
 #include <fiwix/syslog.h>
 #include <fiwix/tty.h>
+#include <fiwix/serial.h>
 #include <fiwix/sysconsole.h>
 #include <fiwix/syscalls.h>
 #include <fiwix/sleep.h>
@@ -23,10 +24,24 @@ char log_buf[LOG_BUF_LEN];	/* circular buffer */
 unsigned int log_read, log_write, log_size, log_new_chars;
 int console_loglevel = DEFAULT_CONSOLE_LOGLEVEL;
 
+/* Console only: preserve the log even if physical transmission fails. */
+static int console_putchar(struct tty *tty, unsigned char ch)
+{
+    int rc;
+    if(tty->output == serial_write) return serial_console_putc(tty, ch);
+    rc = charq_putchar(&tty->write_q, ch);
+    tty->output(tty);
+    if(rc < 0) {
+        rc = charq_putchar(&tty->write_q, ch);
+        tty->output(tty);
+    }
+    return rc;
+}
+
 static void puts(char *buffer, int msg_level)
 {
 	struct tty *tty;
-	int n;
+	int n, console_failed = 0;
 	char *p, *l;
 
 #ifdef CONFIG_QEMU_DEBUGCON
@@ -70,10 +85,9 @@ static void puts(char *buffer, int msg_level)
 					p = p + 3;
 				}
 			}
-			if(msg_level < console_loglevel) {
-				charq_putchar(&tty->write_q, *p);
+			if(msg_level < console_loglevel && !console_failed) {
+				if(console_putchar(tty, *p) < 0) console_failed = 1;
 			}
-			tty->output(tty);
 			p++;
 		}
 		log_write &= LOG_BUF_LEN - 1;
@@ -477,10 +491,7 @@ void flush_log_buf(struct tty *tty)
 			n = n + 3;
 		}
 		if(msg_level < console_loglevel) {
-			if(charq_putchar(&tty->write_q, log_buf[n]) < 0) {
-				tty->output(tty);
-				continue;
-			}
+			if(console_putchar(tty, log_buf[n]) < 0) break;
 		}
 		if(log_buf[n] == '\n') {
 			msg_level = -1;
@@ -494,11 +505,14 @@ void printk(const char *format, ...)
 {
 	va_list args;
 	int msg_level;
+    unsigned int flags;
 
+    SAVE_FLAGS(flags); CLI();
 	va_start(args, format);
 	msg_level = do_printk(buf, format, args);
 	puts(buf, msg_level);
 	va_end(args);
+    RESTORE_FLAGS(flags);
 }
 
 int sprintk(char *buffer, const char *format, ...)

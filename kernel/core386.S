@@ -72,7 +72,9 @@
 	movl	need_resched, %eax					;\
 	testl	$0xFFFFFFFF, %eax					;\
 	jz	2f							;\
-	call	do_sched						;\
+	pushl	CS(%esp) ;\
+	call	perf_swap_schedule ;\
+	addl	$4, %esp ;\
 2:
 
 #define RESTORE_ALL							\

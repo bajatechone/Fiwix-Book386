@@ -7,6 +7,9 @@
 
 #include <fiwix/process.h>
 #include <fiwix/errno.h>
+#include <fiwix/mm.h>
+#include <fiwix/string.h>
+#include <fiwix/io-perm.h>
 
 #ifdef __DEBUG__
 #include <fiwix/stdio.h>
@@ -19,7 +22,7 @@
  */
 int sys_ioperm(unsigned int from, unsigned int num, int turn_on)
 {
-	unsigned int n;
+	int ret;
 
 #ifdef __DEBUG__
 	printk("(pid %d) sys_ioperm(0x%08x, 0x%08x, 0x%08x)\n", current->pid, from, num, turn_on);
@@ -28,29 +31,9 @@ int sys_ioperm(unsigned int from, unsigned int num, int turn_on)
 	if(!IS_SUPERUSER) {
 		return -EPERM;
 	}
-	if(from + num >= (IO_BITMAP_SIZE * 8)) {
-		return -EINVAL;
-	}
-
-	/*
-	 * The Linux 2.0 API states that if 'turn_on' is non-zero the access to
-	 * port must be guaranteed, otherwise the access must be denied.
-	 *
-	 * The Intel specification works in the opposite way. That is, if bit
-	 * is zero the access to port is guaranteed, otherwise is not.
-	 *
-	 * That's the reason why we need to negate the value of 'turn_on' before
-	 * changing the I/O permission bitmap.
-	 */
-	turn_on = !turn_on;
-
-	for(n = from; n < (from + num); n++) {
-		if(!turn_on) {
-			current->tss.io_bitmap[n / 8] &= ~(1 << (n % 8));
-		} else {
-			current->tss.io_bitmap[n / 8] |= ~(1 << (n % 8));
-		}
-	}
+	ret = perf_io_update(current->io_perm, from, num, turn_on != 0);
+	if(ret) return ret;
+	perf_sync_ioperm();
 
 	return 0;
 }

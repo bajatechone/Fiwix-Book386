@@ -279,7 +279,7 @@ void *syscall_table[] = {
 	sys_lstat,
 	sys_readlink,			/* 85 */
 	NULL,	/* sys_uselib */
-	NULL,	/* sys_swapon */
+	sys_swapon,	/* dedicated scratch swap */
 	sys_reboot,
 	NULL,	/* old_readdir */
 	old_mmap,			/* 90 */
@@ -307,7 +307,7 @@ void *syscall_table[] = {
 	NULL,					/* sys_idle (-ENOSYS) */
 	NULL,	/* sys_vm86old */
 	sys_wait4,
-	NULL,	/* sys_swapoff */	/* 115 */
+	sys_swapoff,	/* empty-only swapoff */	/* 115 */
 	sys_sysinfo,
 #ifdef CONFIG_SYSVIPC
 	sys_ipc,
@@ -495,7 +495,7 @@ int do_syscall(unsigned int num, int arg1, int arg2, int arg3, int arg4, int arg
 {
 	int (*sys_func)(int, ...);
 
-	if(num > NR_SYSCALLS) {
+	if(num >= NR_SYSCALLS) {
 		do_bad_syscall(num);
 		return -ENOSYS;
 	}

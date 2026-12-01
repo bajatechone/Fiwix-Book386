@@ -111,6 +111,7 @@ int serial_open(struct tty *);
 int serial_close(struct tty *);
 int serial_ioctl(struct tty *, int, unsigned int);
 void serial_write(struct tty *);
+int serial_console_putc(struct tty *, unsigned char);
 void irq_serial(int, struct sigcontext *);
 void irq_serial_bh(struct sigcontext *);
 void serial_init(void);

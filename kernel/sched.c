@@ -15,9 +15,14 @@
 #include <fiwix/pic.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
+#include <fiwix/mm.h>
+#include <fiwix/errno.h>
+#include <fiwix/io-perm.h>
 
 extern struct seg_desc gdt[NR_GDT_ENTRIES];
 int need_resched = 0;
+static struct i386_hw_tss perf_hw_tss;
+static int perf_hw_deny_all;
 
 static void context_switch(struct proc *next)
 {
@@ -38,9 +43,22 @@ void set_tss(struct proc *p)
 
 	g = &gdt[TSS / sizeof(struct seg_desc)];
 
-	g->sd_lobase = (unsigned int)&p->tss;
+	/* Software context remains private. Only the ring transition stack
+	 * and I/O permission map are consumed by the CPU's hardware TSS. */
+	perf_hw_tss.state = p->tss;
+	perf_io_load(&perf_hw_tss, p->io_perm, &perf_hw_deny_all);
+	g->sd_lobase = (unsigned int)&perf_hw_tss;
 	g->sd_loflags = SD_TSSPRESENT;
-	g->sd_hibase = (char)(((unsigned int)&p->tss) >> 24);
+	g->sd_hibase = (char)(((unsigned int)&perf_hw_tss) >> 24);
+}
+
+/* Called after successful ioperm; shared TSS already loaded by TR. */
+void perf_sync_ioperm(void)
+{
+    unsigned int flags;
+    SAVE_FLAGS(flags); CLI();
+    perf_io_load(&perf_hw_tss, current->io_perm, &perf_hw_deny_all);
+    RESTORE_FLAGS(flags);
 }
 
 /* Round Robin algorithm */
@@ -63,7 +81,7 @@ void do_sched(void)
 		p = first = proc_run_head;
 		STI();
 		while(p) {
-			if(p->cpu_count > count) {
+			if(!(p->flags & PF_SWAPPIN) && p->cpu_count > count) {
 				count = p->cpu_count;
 				selected = p;
 			}
@@ -85,6 +103,17 @@ void do_sched(void)
 	if(current != selected) {
 		context_switch(selected);
 	}
+}
+
+/* The assembly caller supplies the original saved CS. A nested kernel
+ * return must never mark a process safe. The flag is cleared before user
+ * execution resumes, and never copied into a child by fork. */
+void perf_swap_schedule(unsigned int cs)
+{
+    int safe=(cs & 3U)==3U && !(current->flags & PF_KPROC);
+    if(safe) current->flags|=PF_SWAPSAFE;
+    do_sched();
+    if(safe) current->flags&=~PF_SWAPSAFE;
 }
 
 void sched_init(void)

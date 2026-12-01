@@ -40,6 +40,7 @@ void add_blk_request(struct blk_request *br)
 int do_blk_request(struct device *d, void *fn, struct buffer *buf)
 {
 	struct blk_request *br;
+	unsigned int flags;
 	int errno;
 
 	if(!(br = (struct blk_request *)kmalloc(sizeof(struct blk_request)))) {
@@ -55,11 +56,11 @@ int do_blk_request(struct device *d, void *fn, struct buffer *buf)
 	br->device = d;
 	br->fn = fn;
 
+	SAVE_FLAGS(flags); CLI();
 	add_blk_request(br);
 	run_blk_request(d);
-	if(br->status != BR_COMPLETED) {
-		sleep(br, PROC_UNINTERRUPTIBLE);
-	}
+	while(br->status != BR_COMPLETED) sleep(br, PROC_UNINTERRUPTIBLE);
+	RESTORE_FLAGS(flags);
 	errno = br->errno;
 	if(!br->head_group) {
 		kfree((unsigned int)br);
@@ -83,11 +84,11 @@ void run_blk_request(struct device *d)
 				br = br->next;
 				continue;
 			}
-			return;
+			RESTORE_FLAGS(flags); return;
 		}
 		br->status = BR_PROCESSING;
 		if(!(errno = br->fn(br->dev, br->block, br->buffer->data, br->size))) {
-			return;
+			RESTORE_FLAGS(flags); return;
 		}
 		br->errno = errno;
 		d->requests_queue = (void *)br->next;

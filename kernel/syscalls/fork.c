@@ -17,6 +17,7 @@
 #include <fiwix/errno.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
+#include <fiwix/proc-aux.h>
 
 static void free_vma_table(struct proc *p)
 {
@@ -72,7 +73,7 @@ int sys_fork(int arg1, int arg2, int arg3, int arg4, int arg5, struct sigcontext
 	 * This memcpy() will overwrite the prev and next pointers, so that's
 	 * the reason why proc_slot_init() is separated from get_proc_free().
 	 */
-	memcpy_b(child, current, sizeof(struct proc));
+	proc_aux_clone(child, current);
 
 	proc_slot_init(child);
 	child->pid = pid;
@@ -83,7 +84,7 @@ int sys_fork(int arg1, int arg2, int arg3, int arg4, int arg5, struct sigcontext
 		return -ENOMEM;
 	}
 	child->rss++;
-	memcpy_b(child_pgdir, kpage_dir, PAGE_SIZE);
+	memcpy_l(child_pgdir, kpage_dir, PAGE_SIZE / 4);
 	child->tss.cr3 = V2P((unsigned int)child_pgdir);
 
 	child->ppid = current;
@@ -119,7 +120,7 @@ int sys_fork(int arg1, int arg2, int arg3, int arg4, int arg5, struct sigcontext
 
 	child->sigpending = 0;
 	child->sigexecuting = 0;
-	memset_b(&child->sc, 0, sizeof(struct sigcontext));
+	memset_b(child->sc, 0, sizeof(struct sigcontext));
 	memset_b(&child->usage, 0, sizeof(struct rusage));
 	memset_b(&child->cusage, 0, sizeof(struct rusage));
 	child->it_real_interval = 0;
@@ -155,7 +156,7 @@ int sys_fork(int arg1, int arg2, int arg3, int arg4, int arg5, struct sigcontext
 	child->rss++;
 	child->tss.ss0 = KERNEL_DS;
 
-	memcpy_b((unsigned int *)(child->tss.esp0 & PAGE_MASK), (void *)((unsigned int)(sc) & PAGE_MASK), PAGE_SIZE);
+	memcpy_l((unsigned int *)(child->tss.esp0 & PAGE_MASK), (void *)((unsigned int)(sc) & PAGE_MASK), PAGE_SIZE / 4);
 	stack = (struct sigcontext *)((child->tss.esp0 & PAGE_MASK) + ((unsigned int)(sc) & ~PAGE_MASK));
 
 	child->tss.eip = (unsigned int)return_from_syscall;

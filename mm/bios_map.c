@@ -146,7 +146,9 @@ void bios_map_init(struct multiboot_mmap_entry *bmmap_addr, unsigned int bmmap_l
 
 						/* the first MB is not counted here */
 						if(from_low >= 0x100000) {
-							kstat.physical_pages += (to_low - from_low) / PAGE_SIZE;
+							if(to_low > from_low && (to_low / PAGE_SIZE) > kstat.physical_pages) {
+                                        kstat.physical_pages = to_low / PAGE_SIZE;
+                                    }
 						}
 					}
 				}
@@ -154,7 +156,8 @@ void bios_map_init(struct multiboot_mmap_entry *bmmap_addr, unsigned int bmmap_l
 			}
 			bmmap = (struct multiboot_mmap_entry *)((unsigned int)bmmap + bmmap->size + sizeof(bmmap->size));
 		}
-		kstat.physical_pages += (1024 >> 2);	/* add the first MB as a whole */
+		if(kstat.physical_pages < (1024 >> 2)) kstat.physical_pages = (1024 >> 2);
+        printk("perf: BIOS physical address span=%dKB (reserved pages remain excluded)\n", kstat.physical_pages << 2);
 		if(kstat.physical_pages > (GDT_BASE >> PAGE_SHIFT)) {
 			printk("WARNING: detected a total of %dMB of available memory below 4GB.\n", (kstat.physical_pages << 2) / 1024);
 		}

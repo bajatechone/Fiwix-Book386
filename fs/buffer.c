@@ -35,11 +35,13 @@ struct buffer *buffer_dirty_head[4];	/* heads of dirty list */
 
 static struct resource sync_resource = { 0, 0 };
 
+#include "buffer-slab.inc"
+
 static struct buffer *add_buffer_to_pool(void)
 {
 	struct buffer *buf;
 
-	if(!(buf = (struct buffer *)kmalloc(sizeof(struct buffer)))) {
+	if(!(buf = perf_buffer_alloc())) {
 		return NULL;
 	}
 	memset_b(buf, 0, sizeof(struct buffer));
@@ -62,7 +64,7 @@ static void del_buffer_from_pool(struct buffer *buf)
 	tmp = buf;
 
 	if(!buf->next && !buf->prev) {
-		kfree((unsigned int)buf);
+		perf_buffer_free(buf);
 		kstat.nr_buffers--;
 		buffer_table = NULL;
 		return;
@@ -83,7 +85,7 @@ static void del_buffer_from_pool(struct buffer *buf)
 		buffer_table = buf->next;
 	}
 
-	kfree((unsigned int)tmp);
+	perf_buffer_free(tmp);
 	kstat.nr_buffers--;
 }
 
@@ -341,7 +343,7 @@ static struct buffer *get_free_buffer(int mode, int size)
 	if(!buf || (buf && buf->dev)) {
 		if(mode == GROW_IF_NEEDED) {
 			min = (kstat.total_mem_pages * FREE_PAGES_RATIO) / 100;
-			if(kstat.free_pages > min) {
+			if(kstat.free_pages > min || (!buf && kstat.free_pages >= 2)) {
 				if((buf = create_buffers(size))) {
 					return buf;
 				}
@@ -760,7 +762,13 @@ next:
 		wakeup(&get_free_buffer);
 		wakeup(&buffer_wait);
 	} else {
-		printk("WARNING: %s(): no more buffers to reclaim!\n", __FUNCTION__);
+		if(!kstat.free_pages) {
+                        static unsigned int last_warning, warned;
+                        if(!warned || (unsigned int)(kstat.uptime-last_warning)>=5U) {
+                                warned=1; last_warning=kstat.uptime;
+                                printk("WARNING: %s(): no more buffers to reclaim!\n", __FUNCTION__);
+                        }
+                }
 	}
 	return reclaimed;
 }
@@ -820,6 +828,8 @@ int kbdflushd(void)
 		unlock_resource(&sync_resource);
 	}
 }
+
+#include "clean-buffers.inc"
 
 void buffer_init(void)
 {

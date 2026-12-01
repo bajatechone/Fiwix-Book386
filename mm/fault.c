@@ -60,7 +60,7 @@ static int page_protection_violation(struct vma *vma, unsigned int cr2, struct s
 			return 1;
 		}
 		current->rss++;
-		memcpy_b((void *)addr, (void *)P2V((page << PAGE_SHIFT)), PAGE_SIZE);
+		memcpy_l((void *)addr, (void *)P2V((page << PAGE_SHIFT)), PAGE_SIZE / 4);
 		pgtbl[pte] = V2P(addr) | PAGE_PRESENT | PAGE_RW | PAGE_USER;
 		kfree(P2V((page << PAGE_SHIFT)));
 		current->rss--;
@@ -109,6 +109,11 @@ static int page_not_present(struct vma *vma, unsigned int cr2, struct sigcontext
 		return 0;
 	}
 
+        /* A nonpresent swap PTE is not a zero-fill or file demand fault. */
+        {
+                int swapped = perf_swap_in(cr2, vma);
+                if(swapped) return swapped < 0;
+        }
 	/* fill the page with its corresponding file content */
 	if(vma->inode) {
 		file_offset = (cr2 & PAGE_MASK) - vma->start + vma->offset;
@@ -158,7 +163,7 @@ static int page_not_present(struct vma *vma, unsigned int cr2, struct sigcontext
 				return 1;
 			}
 		}
-		memset_b((void *)(addr & PAGE_MASK), 0, PAGE_SIZE);
+		memset_l((void *)(addr & PAGE_MASK), 0, PAGE_SIZE / 4);
 	}
 
 	return 0;
@@ -280,6 +285,9 @@ void do_page_fault(unsigned int trap, struct sigcontext *sc)
 
 	GET_CR2(cr2);
 	if((vma = find_vma_region(cr2))) {
+                if((sc->err & PFAULT_U) && vma->prot != PROT_NONE &&
+                   (!(sc->err & PFAULT_V) || (sc->err & PFAULT_W)))
+                        perf_swap_reclaim(cr2, sc->eip, sc->oldesp);
 
 		/* in user mode */
 		if(sc->err & PFAULT_U) {

@@ -26,6 +26,15 @@
 #include <fiwix/net.h>
 #include <fiwix/netdevice.h>
 #include <fiwix/stdio.h>
+#include <fiwix/kparms.h>
+#include <fiwix/devices.h>
+#include <fiwix/blk_queue.h>
+#include <fiwix/string.h>
+
+#include <fiwix/mman.h>
+#include <fiwix/errno.h>
+#include "swap-probe.inc"
+#include "swap-paging.inc"
 
 /* kswapd continues the kernel initialization */
 int kswapd(void)
@@ -54,6 +63,8 @@ int kswapd(void)
 	ramdisk_init();
 	floppy_init();
 	ata_init();
+	perf_swap_probe();
+	perf_swap_enable();
 
 	/* starting system */
 	mm_stats();

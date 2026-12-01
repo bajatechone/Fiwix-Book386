@@ -270,80 +270,47 @@ int atoi(const char *str)
 	return strtol(str, (char **)NULL, 10);
 }
 
+/* Fiwix License. Preserve operation widths and forward-copy semantics.
+ * ES is explicitly made equal to DS, then restored. This matters because
+ * Fiwix's entry stubs do not replace user segment selectors. No STD used.
+ * The host-test option only omits segment instructions on x86-64. */
+#ifdef PERF_HOST_TEST
+#define PERF_SEG_BEGIN "cld; "
+#define PERF_SEG_END ""
+#else
+#define PERF_SEG_BEGIN "push %%es; push %%ds; pop %%es; cld; "
+#define PERF_SEG_END "; pop %%es"
+#endif
+#define PERF_COPY(insn) __asm__ __volatile__(PERF_SEG_BEGIN "rep " insn PERF_SEG_END : "+D"(dest), "+S"(src), "+c"(count) : : "memory", "cc")
+#define PERF_FILL(insn) __asm__ __volatile__(PERF_SEG_BEGIN "rep " insn PERF_SEG_END : "+D"(dest), "+c"(count) : "a"(value) : "memory", "cc")
 void memcpy_b(void *dest, const void *src, unsigned int count)
 {
-	unsigned char *d;
-	const unsigned char *s;
-
-	d = (unsigned char *)dest;
-	s = (const unsigned char *)src;
-	while(count--) {
-		*d = *s;
-		d++;
-		s++;
-	}
+    PERF_COPY("movsb");
 }
-
 void memcpy_w(void *dest, const void *src, unsigned int count)
 {
-	unsigned short int *d;
-	const unsigned short int *s;
-
-	d = (unsigned short int *)dest;
-	s = (const unsigned short int *)src;
-	while(count--) {
-		*d = *s;
-		d++;
-		s++;
-	}
+    PERF_COPY("movsw");
 }
-
 void memcpy_l(void *dest, const void *src, unsigned int count)
 {
-	unsigned int *d;
-	const unsigned int *s;
-
-	d = (unsigned int *)dest;
-	s = (const unsigned int *)src;
-	while(count--) {
-		*d = *s;
-		d++;
-		s++;
-	}
+    PERF_COPY("movsl");
 }
-
 void memset_b(void *dest, unsigned char value, unsigned int count)
 {
-	unsigned char *d;
-
-	d = (unsigned char *)dest;
-	while(count--) {
-		*d = value;
-		d++;
-	}
+    PERF_FILL("stosb");
 }
-
 void memset_w(void *dest, unsigned short int value, unsigned int count)
 {
-	unsigned short int *d;
-
-	d = (unsigned short int *)dest;
-	while(count--) {
-		*d = value;
-		d++;
-	}
+    PERF_FILL("stosw");
 }
-
 void memset_l(void *dest, unsigned int value, unsigned int count)
 {
-	unsigned int *d;
-
-	d = (unsigned int *)dest;
-	while(count--) {
-		*d = value;
-		d++;
-	}
+    PERF_FILL("stosl");
 }
+#undef PERF_COPY
+#undef PERF_FILL
+#undef PERF_SEG_BEGIN
+#undef PERF_SEG_END
 
 int memcmp(const void *str1, const void *str2, unsigned int count)
 {

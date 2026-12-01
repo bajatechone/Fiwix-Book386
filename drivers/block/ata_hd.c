@@ -311,6 +311,7 @@ static int dma_transfer_end(struct ide *ide, struct xfer_data *xd)
 
 int ata_hd_open(struct inode *i, struct fd *f)
 {
+    if(perf_swap_probe_status==1 && MAJOR(i->rdev)==3 && (MINOR(i->rdev)&64)) return -EBUSY;
 	return 0;
 }
 
@@ -438,25 +439,32 @@ int ata_hd_init(struct ide *ide, struct ata_drv *drive)
 		((unsigned int *)d->device_data)[1 << IDE_SLAVE_MSF] = drive->nr_sects / 2;
 	}
 
-	/* prepare for an interrupt */
-	ata_set_timeout(ide, WAIT_FOR_DISK, WAKEUP_AND_RETURN);
-	if(drive->flags & DRIVE_HAS_RW_MULTIPLE) {
-		/* read/write in 4KB blocks (8 sectors) as maximum */
-		outport_b(ide->base + ATA_SECCNT, MIN(PAGE_SIZE / ATA_HD_SECTSIZE, drive->multi));
-		outport_b(ide->base + ATA_DRVHD, drive->num << 4);
-		outport_b(ide->base + ATA_COMMAND, ATA_SET_MULTIPLE_MODE);
-		ata_wait400ns(ide);
-		status = inport_b(ide->base + ATA_STATUS);
-		if(status & (ATA_STAT_ERR | ATA_STAT_DWF)) {
-			printk("WARNING: %s(): error while setting R/W multiple mode.\n", __FUNCTION__);
-			printk("\t");
-			ata_error(ide, status);
-			printk("\n");
-		}
-	}
-	if(ide->wait_interrupt) {
-		sleep(ide, PROC_UNINTERRUPTIBLE);
-	}
+    /* Select first; ATA task-file parameters belong to the selected drive.
+     * Wait for completion before interpreting ERR, not stale status. */
+    if(drive->flags & DRIVE_HAS_RW_MULTIPLE) {
+        unsigned int flags;
+        int failed=ata_select_drv(ide,drive->num,0,0);
+        if(!failed) {
+            SAVE_FLAGS(flags); CLI();
+            outport_b(ide->base + ATA_SECCNT, MIN(PAGE_SIZE / ATA_HD_SECTSIZE, drive->multi));
+            ata_set_timeout(ide, WAIT_FOR_DISK, WAKEUP_AND_RETURN);
+            outport_b(ide->base + ATA_COMMAND, ATA_SET_MULTIPLE_MODE);
+            if(ide->wait_interrupt) sleep(ide, PROC_UNINTERRUPTIBLE);
+            RESTORE_FLAGS(flags);
+            ata_wait400ns(ide);
+            status=inport_b(ide->base + ATA_STATUS);
+            failed=(status & (ATA_STAT_BSY | ATA_STAT_ERR | ATA_STAT_DWF)) || ide->irq_timeout;
+        }
+        if(failed) {
+            drive->flags &= ~DRIVE_HAS_RW_MULTIPLE;
+            drive->multi=1;
+            if(!(drive->flags & DRIVE_HAS_DMA)) {
+                drive->xfer.read_cmd=ATA_READ_PIO;
+                drive->xfer.write_cmd=ATA_WRITE_PIO;
+            }
+            printk("perf: %s: multiple mode unavailable; sector PIO fallback\n",drive->dev_name);
+        } else printk("perf: %s: ATA multiple mode configured\n",drive->dev_name);
+    }
 	outport_b(ide->ctrl + ATA_DEV_CTRL, ATA_DEVCTR_DRQ);
 
 	for(;;) {

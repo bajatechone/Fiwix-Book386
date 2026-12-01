@@ -261,9 +261,11 @@ static void serial_send(struct tty *tty)
 {
 	unsigned char ch;
 	struct serial *s;
-	int count;
+	int count, limit;
 
 	s = (struct serial *)tty->driver_data;
+	limit = ((s->flags & UART_HAS_FIFO) &&
+	         (inport_b(s->ioaddr + UART_IIR) & 0xC0) == 0xC0) ? UART_FIFO_SIZE : 1;
 
 	if(!tty->write_q.count) {
 		outport_b(s->ioaddr + UART_IER, UART_IER_RDAI);
@@ -271,7 +273,7 @@ static void serial_send(struct tty *tty)
 	}
 
 	count = 0;
-	while(tty->write_q.count > 0 && count < UART_FIFO_SIZE) {
+	while(tty->write_q.count > 0 && count < limit) {
 		ch = charq_getchar(&tty->write_q);
 		outport_b(s->ioaddr + UART_TD, ch);
 		count++;
@@ -457,6 +459,8 @@ void serial_write(struct tty *tty)
 	outport_b(s->ioaddr + UART_IER, UART_IER_RDAI | UART_IER_THREI);
 	RESTORE_FLAGS(flags);
 }
+
+#include "console-tx.inc"
 
 void irq_serial_bh(struct sigcontext *sc)
 {

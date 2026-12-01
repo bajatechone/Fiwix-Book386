@@ -56,7 +56,7 @@ unsigned int map_kaddr(unsigned int *page_dir, unsigned int from, unsigned int t
 				paddr = V2P(paddr);
 			}
 			page_dir[pde] = paddr | flags;
-			memset_b((void *)(paddr + PAGE_OFFSET), 0, PAGE_SIZE);
+			memset_l((void *)(paddr + PAGE_OFFSET), 0, PAGE_SIZE / 4);
 			paddr += PAGE_SIZE;
 		}
 		pgtbl = (unsigned int *)((page_dir[pde] & PAGE_MASK) + PAGE_OFFSET);
@@ -106,7 +106,7 @@ unsigned int setup_tmp_pgdir(unsigned int magic, unsigned int info)
 	addr = PAGE_ALIGN(addr);
 
 	kpage_dir = (unsigned int *)addr;
-	memset_b(kpage_dir, 0, PAGE_SIZE);
+	memset_l(kpage_dir, 0, PAGE_SIZE / 4);
 
 	addr += PAGE_SIZE;
 	pgtbl = (unsigned int *)addr;
@@ -132,8 +132,12 @@ unsigned int get_mapped_addr(struct proc *p, unsigned int addr)
 	pgdir = (unsigned int *)P2V(p->tss.cr3);
 	pde = GET_PGDIR(addr);
 	pte = GET_PGTBL(addr);
+        if(!(pgdir[pde] & PAGE_PRESENT)) return 0;
 	pgtbl = (unsigned int *)P2V((pgdir[pde] & PAGE_MASK));
-	return pgtbl[pte];
+        if(PERF_PTE_SWAPPED(pgtbl[pte]) && p == current) {
+                if(perf_swap_in(addr, find_vma_region(addr)) < 0) return 0;
+        }
+	return (pgtbl[pte] & PAGE_PRESENT) ? pgtbl[pte] : 0;
 }
 
 int clone_pages(struct proc *child)
@@ -161,6 +165,7 @@ int clone_pages(struct proc *child)
 			pte = GET_PGTBL(n);
 			if(src_pgdir[pde] & PAGE_PRESENT) {
 				src_pgtbl = (unsigned int *)P2V((src_pgdir[pde] & PAGE_MASK));
+                if(!(src_pgtbl[pte] & PAGE_PRESENT) && !PERF_PTE_SWAPPED(src_pgtbl[pte])) continue;
 				if(!(dst_pgdir[pde] & PAGE_PRESENT)) {
 					if(!(c_addr = kmalloc(PAGE_SIZE))) {
 						printk("%s(): returning 0!\n", __FUNCTION__);
@@ -169,9 +174,14 @@ int clone_pages(struct proc *child)
 					current->rss++;
 					pages++;
 					dst_pgdir[pde] = V2P(c_addr) | PAGE_PRESENT | PAGE_RW | PAGE_USER;
-					memset_b((void *)c_addr, 0, PAGE_SIZE);
+					memset_l((void *)c_addr, 0, PAGE_SIZE / 4);
 				}
 				dst_pgtbl = (unsigned int *)P2V((dst_pgdir[pde] & PAGE_MASK));
+                if(PERF_PTE_SWAPPED(src_pgtbl[pte])) {
+                        if(perf_swap_dup(src_pgtbl[pte])) return 0;
+                        dst_pgtbl[pte] = src_pgtbl[pte];
+                        continue;
+                }
 				if(src_pgtbl[pte] & PAGE_PRESENT) {
 					if (src_pgtbl[pte] & PAGE_NOALLOC) {
 						dst_pgtbl[pte] = src_pgtbl[pte];
@@ -209,6 +219,17 @@ int free_page_tables(struct proc *p)
 	pgdir = (unsigned int *)P2V(p->tss.cr3);
 	for(n = 0, count = 0; n < PD_ENTRIES; n++) {
 		if((pgdir[n] & (PAGE_PRESENT | PAGE_RW | PAGE_USER)) == (PAGE_PRESENT | PAGE_RW | PAGE_USER)) {
+                        unsigned int *tbl = (unsigned int *)P2V(pgdir[n] & PAGE_MASK);
+                        unsigned int j, e, pn;
+                        for(j=0; j<PT_ENTRIES; j++) {
+                                e=tbl[j];
+                                if(PERF_PTE_SWAPPED(e)) perf_swap_put(e);
+                                else if((e & (PAGE_PRESENT|PAGE_NOALLOC)) == PAGE_PRESENT) {
+                                        pn=e >> PAGE_SHIFT;
+                                        if(is_valid_page(pn) && !(page_table[pn].flags & PAGE_RESERVED))
+                                                kfree(P2V(e & PAGE_MASK));
+                                }
+                        }
 			kfree(P2V(pgdir[n]) & PAGE_MASK);
 			pgdir[n] = 0;
 			count++;
@@ -238,9 +259,10 @@ unsigned int map_page_flags(struct proc *p, unsigned int vaddr, unsigned int add
 		}
 		p->rss++;
 		pgdir[pde] = V2P(newaddr) | PAGE_PRESENT | PAGE_RW | PAGE_USER;
-		memset_b((void *)newaddr, 0, PAGE_SIZE);
+		memset_l((void *)newaddr, 0, PAGE_SIZE / 4);
 	}
 	pgtbl = (unsigned int *)P2V((pgdir[pde] & PAGE_MASK));
+        if(PERF_PTE_SWAPPED(pgtbl[pte])) return 0; /* never overwrite swap ownership */
 	if(!(pgtbl[pte] & PAGE_PRESENT)) {	/* allocating page */
 		if(!addr) {
 			if(!(addr = kmalloc(PAGE_SIZE))) {
@@ -272,6 +294,9 @@ int unmap_page(unsigned int vaddr)
 	}
 
 	pgtbl = (unsigned int *)P2V((pgdir[pde] & PAGE_MASK));
+        if(PERF_PTE_SWAPPED(pgtbl[pte])) {
+                perf_swap_put(pgtbl[pte]); pgtbl[pte]=0; return 0;
+        }
 	if(!(pgtbl[pte] & PAGE_PRESENT)) {
 		printk("WARNING: %s(): trying to unmap an unallocated page '0x%08x'\n", __FUNCTION__, vaddr);
 		return 1;
@@ -307,12 +332,12 @@ void mm_init(void)
 
 	/* Page Directory */
 	kpage_dir = (unsigned int *)_last_data_addr;
-	memset_b(kpage_dir, 0, PAGE_SIZE);
+	memset_l(kpage_dir, 0, PAGE_SIZE / 4);
 	_last_data_addr += PAGE_SIZE;
 
 	/* Page Tables */
 	pgtbl = (unsigned int *)_last_data_addr;
-	memset_b(pgtbl, 0, physical_page_tables * PAGE_SIZE);
+	memset_l(pgtbl, 0, physical_page_tables * PAGE_SIZE / 4);
 	_last_data_addr += physical_page_tables * PAGE_SIZE;
 
 	/* Page Directory and Page Tables initialization */

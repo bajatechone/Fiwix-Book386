@@ -532,7 +532,13 @@ void reclaim_inodes(int buf_reclaimed)
 		}
 	}
 	if(!reclaimed) {
-		printk("WARNING: %s(): no more inodes to reclaim!\n", __FUNCTION__);
+		if(!kstat.free_pages) {
+                        static unsigned int last_warning, warned;
+                        if(!warned || (unsigned int)(kstat.uptime-last_warning)>=5U) {
+                                warned=1; last_warning=kstat.uptime;
+                                printk("WARNING: %s(): no more inodes to reclaim!\n", __FUNCTION__);
+                        }
+                }
 	}
 }
 

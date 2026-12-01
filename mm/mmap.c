@@ -273,58 +273,40 @@ void merge_vma_regions(struct vma *a, struct vma *b)
 
 void free_vma_pages(struct vma *vma, unsigned int start, __size_t length)
 {
-	unsigned int n, offset;
-	unsigned int *pgdir, *pgtbl;
-	unsigned int pde, pte;
-	struct page *pg;
-	int page;
-
-	pgdir = (unsigned int *)P2V(current->tss.cr3);
-	pgtbl = NULL;
-
-	for(n = 0; n < (length / PAGE_SIZE); n++) {
-		pde = GET_PGDIR(start + (n * PAGE_SIZE));
-		pte = GET_PGTBL(start + (n * PAGE_SIZE));
-		if(pgdir[pde] & PAGE_PRESENT) {
-			pgtbl = (unsigned int *)P2V((pgdir[pde] & PAGE_MASK));
-			if(pgtbl[pte] & PAGE_PRESENT) {
-				if (!(pgtbl[pte] & PAGE_NOALLOC)) {
-					/* make sure to not free reserved pages */
-					page = pgtbl[pte] >> PAGE_SHIFT;
-					pg = &page_table[page];
-					if(pg->flags & PAGE_RESERVED) {
-						continue;
-					}
-
-					if(vma->prot & PROT_WRITE && vma->flags & MAP_SHARED) {
-						offset = start - vma->start + vma->offset + n * PAGE_SIZE;
-						write_page(pg, vma->inode, offset, PAGE_SIZE);
-					}
-
-					kfree(P2V(pgtbl[pte]) & PAGE_MASK);
-				}
-				current->rss--;
+    unsigned int n, offset, *pgdir, *pgtbl, pde, pte, count;
+    struct page *pg;
+    int page;
+    pgdir=(unsigned int *)P2V(current->tss.cr3);
+    count=length/PAGE_SIZE;
+    for(n=0;n<count;n++) {
+        pde=GET_PGDIR(start+n*PAGE_SIZE); pte=GET_PGTBL(start+n*PAGE_SIZE);
+        if(!(pgdir[pde]&PAGE_PRESENT)) continue;
+        pgtbl=(unsigned int *)P2V(pgdir[pde]&PAGE_MASK);
+        if(pgtbl[pte]&PAGE_PRESENT) {
+            if(!(pgtbl[pte]&PAGE_NOALLOC)) {
+                page=pgtbl[pte]>>PAGE_SHIFT; pg=&page_table[page];
+                if(pg->flags&PAGE_RESERVED) goto check_table;
+                if((vma->prot&PROT_WRITE) && (vma->flags&MAP_SHARED)) {
+                    offset=start-vma->start+vma->offset+n*PAGE_SIZE;
+                    write_page(pg,vma->inode,offset,PAGE_SIZE);
+                }
+                kfree(P2V(pgtbl[pte])&PAGE_MASK);
+            }
+            current->rss--;
 #ifdef CONFIG_SYSVIPC
-				if(vma->object) {
-					shm_rss--;
-				}
-#endif /* CONFIG_SYSVIPC */
-				pgtbl[pte] = 0;
-
-				/* check if a page table can be freed */
-				for(pte = 0; pte < PT_ENTRIES; pte++) {
-					if(pgtbl[pte] & PAGE_MASK) {
-						break;
-					}
-				}
-				if(pte == PT_ENTRIES) {
-					kfree((unsigned int)pgtbl & PAGE_MASK);
-					current->rss--;
-					pgdir[pde] = 0;
-				}
-			}
-		}
-	}
+            if(vma->object) shm_rss--;
+#endif
+            pgtbl[pte]=0;
+        } else if(PERF_PTE_SWAPPED(pgtbl[pte])) {
+            perf_swap_put(pgtbl[pte]); pgtbl[pte]=0;
+        }
+check_table:
+        if(pte!=PT_ENTRIES-1 && n+1<count) continue;
+        for(pte=0;pte<PT_ENTRIES;pte++) if(pgtbl[pte]) break;
+        if(pte==PT_ENTRIES) {
+            kfree((unsigned int)pgtbl&PAGE_MASK); current->rss--; pgdir[pde]=0;
+        }
+    }
 }
 
 void release_binary(void)
@@ -340,6 +322,7 @@ void release_binary(void)
 		vma = tmp;
 	}
 
+	perf_swap_purge_current();
 	invalidate_tlb();
 }
 

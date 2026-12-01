@@ -36,7 +36,7 @@
 #include <fiwix/string.h>
 #include <fiwix/blk_queue.h>
 
-#define PAGE_HASH(inode, offset)	(((__ino_t)(inode) ^ (__off_t)(offset)) % (NR_PAGE_HASH))
+#define PAGE_HASH(inode, offset)	(((__ino_t)(inode) ^ ((__off_t)(offset) >> PAGE_SHIFT)) % (NR_PAGE_HASH))
 #define NR_PAGES	(page_table_size / sizeof(struct page))
 #define NR_PAGE_HASH	(page_hash_table_size / sizeof(struct page *))
 
@@ -159,7 +159,6 @@ struct page *get_free_page(void)
 	unsigned int flags;
 	struct page *pg;
 
-repeat:
 	/* if the number of pages is low then reclaim some buffers */
 	if(kstat.free_pages <= kstat.min_free_pages) {
 		/* reclaim memory from buffer cache */
@@ -167,11 +166,9 @@ repeat:
 		if(!kstat.free_pages) {
 			sleep(&get_free_page, PROC_UNINTERRUPTIBLE);
 			if(!kstat.free_pages) {
-				if(kstat.pages_reclaimed) {
-					goto repeat;
-				}
+				/* A completed reclaim pass did not produce a page. Fail rather than retry forever. */
 				/* definitely out of memory! (no more pages) */
-				printk("WARNING: %s(): out of memory and swapping is not implemented yet, sorry.\n", __FUNCTION__);
+				printk("WARNING: %s(): out of memory; no reclaimable physical page.\n", __FUNCTION__);
 				printk("%s(): pid %d ran out of memory. OOM killer needed!\n", __FUNCTION__, current->pid);
 				return NULL;
 			}
@@ -410,11 +407,13 @@ int bread_page(struct page *pg, struct inode *i, __off_t offset, char prot, char
 	while(br) {
 		if(!retval) {
 			if(br->block) {
-				memcpy_b(pg->data + size_read, br->buffer->data, br->size);
+				if(!(br->size & 3)) memcpy_l(pg->data + size_read, br->buffer->data, br->size / 4);
+                else memcpy_b(pg->data + size_read, br->buffer->data, br->size);
 				br->buffer->flags |= BUFFER_VALID;
 			} else {
 				/* fill the hole with zeros */
-				memset_b(pg->data + size_read, 0, br->size);
+				if(!(br->size & 3)) memset_l(pg->data + size_read, 0, br->size / 4);
+                else memset_b(pg->data + size_read, 0, br->size);
 			}
 			size_read += br->size;
 		}
