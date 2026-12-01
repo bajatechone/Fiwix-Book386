@@ -85,6 +85,9 @@ ifeq ($(NETWORK2), \#undef CONFIG_NET)
 	NETDIRS=
 endif
 OBJS += $(NETOBJ)
+ifneq ($(findstring -DCONFIG_MATH_EMULATION,$(CONFFLAGS)),)
+OBJS += softfloat/build/Linux-386-GCC/softfloat.a
+endif
 
 export CC LD CFLAGS LDFLAGS INCLUDE FIWIX_INCLUDE LWIP_STABLE_RELEASE NETDIRS
 

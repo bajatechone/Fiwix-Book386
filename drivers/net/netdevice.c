@@ -22,6 +22,10 @@
 struct netdevice *netdevice_table;
 int if_count, ether_count;
 
+#ifdef CONFIG_NE2000
+void ne2000_init(void);
+#endif
+
 static void netdevice_pci_init(void)
 {
 #ifdef CONFIG_PCI
@@ -84,5 +88,8 @@ void netdevice_init(void)
 
 	loopback_init();
 	netdevice_pci_init();
+#ifdef CONFIG_NE2000
+	ne2000_init();
+#endif
 }
 #endif /* CONFIG_NET */

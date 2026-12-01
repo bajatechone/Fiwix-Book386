@@ -120,8 +120,24 @@ void do_bound(unsigned int trap, struct sigcontext *sc)
 	return;
 }
 
+#ifdef CONFIG_386_COMPAT
+extern int compat386_emulate(struct sigcontext *);
+#endif
+
 void do_invalid_opcode(unsigned int trap, struct sigcontext *sc)
 {
+#ifdef CONFIG_386_COMPAT
+	int result;
+	if(cpu_table.family == 3 && current && !(current->flags & PF_KPROC) &&
+	   (sc->cs & 0xffffU) == (USER_CS | USER_PL)) {
+		result = compat386_emulate(sc);
+		if(result > 0) return;
+		if(result < 0) {
+			send_sig(current, SIGSEGV);
+			return;
+		}
+	}
+#endif
 	if(dump_registers(trap, sc)) {
 		PANIC("");
 	}
@@ -131,7 +147,17 @@ void do_invalid_opcode(unsigned int trap, struct sigcontext *sc)
 
 void do_no_math_coprocessor(unsigned int trap, struct sigcontext *sc)
 {
-	/* floating-point emulation would go here */
+#ifdef CONFIG_MATH_EMULATION
+	extern int math387_emulate(struct sigcontext *);
+	int result;
+	if(!cpu_table.has_fpu && current && !(current->flags & PF_KPROC) &&
+	   (sc->cs & 0xffffU) == (USER_CS | USER_PL)) {
+		result = math387_emulate(sc);
+		if(result > 0) return;
+		if(result == -2) { send_sig(current, SIGFPE); return; }
+		if(result < 0) { send_sig(current, SIGSEGV); return; }
+	}
+#endif
 
 	if(dump_registers(trap, sc)) {
 		PANIC("No coprocessor/emulation found.\n");

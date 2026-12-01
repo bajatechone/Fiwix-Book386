@@ -103,8 +103,19 @@ struct i386tss {
 	unsigned char io_bitmap[IO_BITMAP_SIZE + 1];
 };
 
+#ifdef CONFIG_MATH_EMULATION
+#include <fiwix/math387-state.h>
+#endif
+
 struct proc {
 	struct i386tss tss;
+#ifdef CONFIG_MATH_EMULATION
+	struct math387_state math387;
+#ifdef CONFIG_MATH_SIGNAL_CONTEXT
+	struct math387_state math387_signal[NSIG];
+	unsigned int math387_signal_valid;
+#endif
+#endif
 	struct proc *ppid;		/* pointer to parent process */
 	__pid_t pid;			/* process ID */
 	__pid_t pgid;			/* process group ID */

@@ -9,6 +9,11 @@
 #include <fiwix/kernel.h>
 #include <fiwix/errno.h>
 #include <fiwix/process.h>
+#ifdef CONFIG_MATH_SIGNAL_CONTEXT
+#include <fiwix/cpu.h>
+#include <fiwix/math387-signal.h>
+#include <fiwix/errno.h>
+#endif
 #include <fiwix/signal.h>
 #include <fiwix/sigcontext.h>
 #include <fiwix/sleep.h>
@@ -189,6 +194,9 @@ void psig(unsigned int stack)
 
 				/* save the current sigcontext */
 				memcpy_b(&current->sc[signum - 1], sc, sizeof(struct sigcontext));
+#ifdef CONFIG_MATH_SIGNAL_CONTEXT
+				if(!cpu_table.has_fpu)math387_signal_save(&current->math387,current->math387_signal,&current->math387_signal_valid,signum);
+#endif
 				/* setup the jump to the user signal handler */
 				len = ((int)end_sighandler_trampoline - (int)sighandler_trampoline);
 				sc->oldesp -= len;

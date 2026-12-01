@@ -123,8 +123,34 @@ BUILD_EXCEPTION_SIMUL_ERR(6, except6)	/* INVALID OPCODE */
 .globl except7; except7:	# NO MATH COPROCESSOR
 	pushl	$0		# save simulated error code to stack
 	SAVE_ALL
+#if defined(CONFIG_MATH_EMULATION) && !defined(CONFIG_MATH_NO_DIRECT_NM)
+	# Same two arguments as the trap table handler; simulated err is zero.
+	movl	%esp, %eax
+	pushl	%eax
+	pushl	$7
+	call	do_no_math_coprocessor
+	addl	$8, %esp
+#else
 	EXCEPTION(0x7)
+#endif
+#ifdef CONFIG_MATH_EMULATION
+	movl	%cr0, %eax
+	testl	$CR0_EM, %eax
+	jz	1f
+	# Avoid a serializing CR0 write if MP and TS are already set.
+	movl	%eax, %edx
+	andl	$0x0a, %edx
+	cmpl	$0x0a, %edx
+	je	2f
+	orl	$0x0a, %eax
+	movl	%eax, %cr0
+	jmp	2f
+1:
+#endif
 	clts			# floating-opcode cached!
+#ifdef CONFIG_MATH_EMULATION
+2:
+#endif
 	BOTTOM_HALVES
 	CHECK_IF_NESTED_INTERRUPT
 	CHECK_IF_SIGNALS
@@ -373,7 +399,11 @@ end_getfpu:
 	jne	1f			# return if there is a coprocessor
 	movl	%cr0, %eax		# otherwise (no math processor):
 	orl	$CR0_EM, %eax		# - set   EM (Emulation)
+#ifdef CONFIG_MATH_EMULATION
+	orl	$0x0a, %eax		# set MP + TS: trap FWAIT in software mode
+#else
 	andl	$CR0_MP, %eax		# - clear MP (Monitor Coprocessor)
+#endif
 	movl	%eax, %cr0
 	movl	$0, %eax
 1:

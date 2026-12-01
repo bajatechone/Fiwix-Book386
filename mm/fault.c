@@ -164,6 +164,69 @@ static int page_not_present(struct vma *vma, unsigned int cr2, struct sigcontext
 	return 0;
 }
 
+#ifdef CONFIG_386_COMPAT
+/* Only ordinary private user RAM is eligible for write emulation.  Never
+ * trust a supervisor write on a 386 to enforce the user PTE's R/W bit.
+ */
+static struct vma *compat386_vma(unsigned int addr, int write)
+{
+	struct vma *vma;
+	if(!current || !current->vma_table || addr >= PAGE_OFFSET) return NULL;
+	vma = find_vma_region(addr);
+	if(!vma || addr < vma->start || addr >= vma->end) return NULL;
+	if(!write) return (vma->prot & (PROT_READ | PROT_EXEC)) ? vma : NULL;
+	if(!(vma->prot & PROT_WRITE) || (vma->flags & MAP_SHARED)) return NULL;
+	switch(vma->s_type) {
+		case P_DATA: case P_BSS: case P_HEAP: case P_STACK:
+			return vma;
+		case P_MMAP:
+			return !vma->inode ? vma : NULL;
+	}
+	return NULL;
+}
+
+static unsigned int compat386_pte(unsigned int addr, unsigned int *pde)
+{
+	unsigned int *pgdir, *pgtbl;
+	pgdir = (unsigned int *)P2V(current->tss.cr3);
+	*pde = pgdir[GET_PGDIR(addr)];
+	if(!(*pde & PAGE_PRESENT)) return 0;
+	pgtbl = (unsigned int *)P2V((*pde & PAGE_MASK));
+	return pgtbl[GET_PGTBL(addr)];
+}
+
+int compat386_user_page_ready(unsigned int addr, int write)
+{
+	unsigned int pde, pte, mask;
+	if(!compat386_vma(addr, write)) return 0;
+	pte = compat386_pte(addr, &pde);
+	mask = PAGE_PRESENT | PAGE_USER | (write ? PAGE_RW : 0);
+	return (pde & mask) == mask && (pte & mask) == mask && !(pte & PAGE_NOALLOC);
+}
+
+int compat386_prepare_user_page(unsigned int addr, int write, struct sigcontext *sc)
+{
+	struct vma *vma;
+	unsigned int pde, pte;
+	int page;
+	if(!(vma = compat386_vma(addr, write))) return -1;
+	if(compat386_user_page_ready(addr, write)) return 0;
+	pte = compat386_pte(addr, &pde);
+	/* Never resolve a supervisor mapping or a device mapping. */
+	if((pde & PAGE_PRESENT) && !(pde & PAGE_USER)) return -1;
+	if(pte & PAGE_NOALLOC) return -1;
+	if(!(pte & PAGE_PRESENT)) {
+		if(page_not_present(vma, addr, sc)) return -1;
+	} else if(write && (pte & PAGE_USER) && !(pte & PAGE_RW)) {
+		/* Existing fault handler performs the copy-on-write operation. */
+		page = (pte & PAGE_MASK) >> PAGE_SHIFT;
+		if(!is_valid_page(page) || !(page_table[page].flags & PAGE_COW)) return -1;
+		if(page_protection_violation(vma, addr, sc)) return -1;
+	} else return -1;
+	return compat386_user_page_ready(addr, write) ? 0 : -1;
+}
+#endif /* CONFIG_386_COMPAT */
+
 /*
  * Exception 0xE: Page Fault
  *

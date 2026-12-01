@@ -358,6 +358,12 @@ int sys_execve(const char *filename, char *argv[], char *envp[], int arg4, int a
 		return errno;
 	}
 
+#ifdef CONFIG_MATH_EMULATION
+	memset_b(&current->math387, 0, sizeof(current->math387));
+#ifdef CONFIG_MATH_SIGNAL_CONTEXT
+	current->math387_signal_valid=0;
+#endif
+#endif
 	strncpy(current->argv0, tmp_name, NAME_MAX);
 	for(n = 0; n < OPEN_MAX; n++) {
 		if(current->fd[n] && (current->fd_flags[n] & FD_CLOEXEC)) {
