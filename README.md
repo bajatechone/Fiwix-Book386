@@ -1,10 +1,45 @@
 # Fiwix-Book386
 
-**Work in progress.** A fork of Jordi Sanfeliu's Fiwix kernel for the 40 MHz
-386SX Book386. The initial target is a 16 MiB machine with IDE storage and
-an optional 80387SX. The current branch integrates the V047 performance
-preview (v0.4.0-pre7), the RTL8019AS driver v0.2.0, x87 emulation v0.8.0,
-and the experimental OPL3 audio milestones A1–A4.
+**An open-source operating system project for the Book386 (Book86), starting with the kernel.**
+
+Fiwix-Book386 is an independent, experimental build of Jordi Sanfeliu's
+Fiwix kernel, specifically adapted for the
+[BOOK386 retro computer](https://8086cpu.com/lm4/109.html).
+The long-term goal is to develop a complete, lightweight Unix-like operating
+system tailored to this machine, making its original 386-class hardware
+useful beyond DOS without requiring a newer processor or more memory.
+
+**Current status: work in progress, not a complete standalone operating
+system.** This repository currently contains a modified kernel, hardware
+drivers, build tools, regression tests, and selected user-space utilities
+for use with an existing FiwixOS installation. It integrates the V047
+performance preview (v0.4.0-pre7), RTL8019AS driver v0.2.0, x87 emulation
+v0.8.0, and experimental OPL3 audio milestones A1–A4. Development and
+validation have primarily taken place in 86Box; full compatibility with
+physical Book386 hardware has not yet been established.
+
+## Target hardware
+
+The BOOK386 is a portable retro PC built around a 40 MHz 386SX processor
+with 16 MB of RAM, IDE CompactFlash storage, VGA graphics, a Yamaha YMF262-M
+OPL3 synthesizer, RTL8019AS Ethernet, and an optional 387SX math coprocessor.
+
+[Official Book386 product information, specifications and schematics](https://8086cpu.com/lm4/109.html)
+
+## Project direction
+
+The first priority is a stable, efficient kernel that supports the
+Book386's hardware and works within its limited CPU and memory resources.
+Subsequent development may extend this foundation into an independently
+installable system with an integrated userland, networking tools, audio
+applications, storage and peripheral support, and lightweight development
+and productivity software.
+
+These are development objectives, not claims of completed functionality.
+The intention is to build a practical system for the real 386SX rather than
+an operating system that merely runs on a modern emulator. Physical hardware
+testing, broader driver coverage, and a complete distributable system
+remain important milestones.
 
 The fork retains the Git history of [upstream Fiwix](https://github.com/mikaku/Fiwix)
 through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
