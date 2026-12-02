@@ -22,6 +22,7 @@
 #include <fiwix/errno.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
+#include <fiwix/covox.h>
 
 /*
  * timer.c implements a callout table using a singly linked list.
@@ -299,6 +300,7 @@ void irq_timer_bh(struct sigcontext *sc)
 	}
 
 	calc_load();
+	covox_timer_tick();
 	FOR_EACH_PROCESS(p) {
 		if(p->timeout > 0 && p->timeout < INFINITE_WAIT) {
 			p->timeout--;
@@ -431,13 +433,23 @@ void set_system_time(__time_t t)
 /* based on the idea of the Linux kernel */
 unsigned int gettimeoffset(void)
 {
-	unsigned int count, ticks, offset;
+	unsigned int count, ticks, offset, flags;
 	static unsigned int count_prev = 0;
 	static unsigned int ticks_prev = 0;
 
-	offset = 0;
-	ticks = CURRENT_TICKS;
-	count = pit_getcounter0();
+ SAVE_FLAGS(flags); CLI();
+ if(covox_pit_state == COVOX_PIT_PLAY || covox_pit_state == COVOX_PIT_TAIL) {
+  count = pit_getcounter0();
+  /* A pending or coalesced IRQ is not recoverable from a PIT latch alone. */
+  offset = covox_pit_phase;
+  if(count <= covox_pit_divisor) offset += covox_pit_divisor - count;
+  if(offset >= LATCH) offset = LATCH - 1;
+  RESTORE_FLAGS(flags);
+  return offset * TICK / LATCH;
+ }
+ offset = 0;
+ ticks = CURRENT_TICKS;
+ count = pit_getcounter0();
 
 	if(count > count_prev) {
 		if(ticks == ticks_prev) {
@@ -453,6 +465,7 @@ unsigned int gettimeoffset(void)
 	count = ((LATCH - 1) - count) * TICK;
 	count /= LATCH;
 
+	RESTORE_FLAGS(flags);
 	return count + offset;
 }
 

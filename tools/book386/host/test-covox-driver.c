@@ -1,0 +1,139 @@
+/* Exercise the real driver using mocked CMOS, DAC and IRQ operations. */
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stddef.h>
+#include <fcntl.h>
+#include <string.h>
+#define COVOX_COPY memcpy
+#define HZ 100
+#define OSCIL 1193182
+#define PROC_INTERRUPTIBLE 1
+#define CURRENT_TICKS (kstat.ticks)
+struct kernel_stat {unsigned dummy[4],irqs,ticks;};
+static struct kernel_stat kstat;
+static struct {unsigned timeout;} proc;
+#define current (&proc)
+static void wakeup(void *address) {(void)address;}
+static int interrupt_sleep=1, sleep_calls;
+static int mock_sleep(void *address,int state) {(void)address;(void)state;sleep_calls++;return interrupt_sleep;}
+#define sleep mock_sleep
+#include "../covox.h"
+#define MINOR(x) ((x)&255)
+#define IS_SUPERUSER superuser
+#define SAVE_FLAGS(f) ((f)=iflag)
+#define CLI() (iflag=0)
+#define RESTORE_FLAGS(f) (iflag=(f))
+#define CHR_DEV 2
+#define CMOS_STATA 10
+#define CMOS_STATB 11
+#define CMOS_STATC 12
+#define CMOS_STATB_PIE 0x40
+#define CMOS_STATB_AIE 0x20
+#define CMOS_STATB_UIE 0x10
+#define CMOS_STATB_SET 0x80
+#define printk(...) ((void)0)
+struct inode {unsigned rdev;};struct fd {int flags;};struct sigcontext {int dummy;};
+struct interrupt {unsigned ticks;char *name;void (*handler)(int,struct sigcontext *);struct interrupt *next;};
+struct fs_operations {int (*open)(struct inode *,struct fd *);int (*close)(struct inode *,struct fd *);int (*write)(struct inode *,struct fd *,const char *,size_t);int (*ioctl)(struct inode *,struct fd *,int,unsigned);};
+struct device {char *name;int major;unsigned minors[8];struct fs_operations *ops;};
+static struct interrupt *irq_table[16];static int superuser=1,iflag=1,unmasked,registered,dac_writes,dac,rtc_writes;
+static unsigned char rtc[128]={ [10]=0x26,[11]=2 };
+static int register_irq(int n,struct interrupt *p){assert(!iflag&&!irq_table[n]);irq_table[n]=p;return 0;}
+static int unregister_irq(int n,struct interrupt *p){assert(!iflag&&irq_table[n]==p);irq_table[n]=0;return 0;}
+static int register_device(int t,struct device *d){assert(t==CHR_DEV&&d->major==241);registered=1;return 0;}
+static void disable_irq(int n){assert(n==8&&!iflag);unmasked=0;}
+static void enable_irq(int n){assert(n==8&&!iflag);unmasked=1;}
+static unsigned char cmos_read(unsigned n){unsigned char v=rtc[n];assert(!iflag);if(n==12)rtc[n]=0;return v;}
+static void cmos_write(unsigned n,unsigned char v){assert(!iflag);rtc[n]=v;rtc_writes++;}
+static void outport_b(unsigned port,unsigned char v){assert(!iflag&&port==COVOX_PORT);dac=v;dac_writes++;}
+#include "../covox-driver.inc"
+static void tick(unsigned status){assert(unmasked);rtc[12]=status;CLI();covox_irq(8,0);iflag=1;}
+int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsigned char b[]={0,123,255};
+ covox_init();assert(registered&&irq_table[8]&&!rtc_writes&&!dac_writes&&!unmasked&&iflag);
+ superuser=0;assert(covox_open(&i,&f)==-EPERM);superuser=1;assert(!covox_open(&i,&f)&&covox_open(&i,&g)==-EBUSY);assert(covox_ioctl(&i,&f,COVOX_START,0)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_RATE,8192)==8192);assert(covox_write(&i,&f,(const char *)b,3)==3);
+ rtc[11]=0x22;assert(covox_ioctl(&i,&f,COVOX_START,0)==-EBUSY&&!rtc_writes&&!dac_writes);rtc[11]=2;
+ assert(!covox_ioctl(&i,&f,COVOX_FAST,0));
+ assert(!covox_ioctl(&i,&f,COVOX_START,0)&&!covox_fast_active&&rtc[10]==0x23&&rtc[11]==0x42&&unmasked&&dac==128);
+ tick(0x10);assert(!pcm.tail);tick(0x40);assert(dac==0);tick(0x40);assert(dac==123);tick(0x40);assert(dac==255&&pcm.tail==3);tick(0x40);assert(dac==128&&pcm.underrun==1);
+ assert(!covox_ioctl(&i,&f,COVOX_END,0));tick(0x40);assert(pcm.underrun==1);assert(covox_write(&i,&f,(const char *)b,3)==-EINVAL);
+ assert(!covox_ioctl(&i,&f,COVOX_DRAIN,0));
+ assert(!covox_close(&i,&f)&&rtc[10]==0x26&&rtc[11]==2&&!unmasked&&dac==128&&iflag);
+ assert(!covox_open(&i,&g)&&!pcm.tail&&!pcm.underrun&&!pcm.eof);assert(covox_write(&i,&g,(const char *)b,3)==3);assert(!covox_ioctl(&i,&g,COVOX_START,0)&&covox_fast_active);assert(covox_ioctl(&i,&g,COVOX_FAST,0)==-EBUSY);
+ assert(!covox_ioctl(&i,&g,COVOX_WAIT,0));
+ assert(!covox_ioctl(&i,&g,COVOX_END,0));
+ assert(covox_ioctl(&i,&g,COVOX_DRAIN,0)==-EINTR&&proc.timeout==0&&!wait_drain);
+ interrupt_sleep=0;sleep_calls=0;assert(covox_ioctl(&i,&g,COVOX_DRAIN,0)==-EIO&&sleep_calls==3&&proc.timeout==0&&!wait_drain);
+ assert(!covox_close(&i,&g)&&!covox_fast_active);
+ /* Simulate one newly available byte per write attempt. The old policy
+  * would return a positive short count forever and never let the client sleep. */
+ {static unsigned char chunk[COVOX_CHUNK];unsigned int j;
+  assert(!covox_open(&i,&f));
+  for(j=0;j<COVOX_CAPACITY/COVOX_CHUNK;j++)assert(covox_write(&i,&f,(const char *)chunk,COVOX_CHUNK)==COVOX_CHUNK);
+  assert(!covox_ioctl(&i,&f,COVOX_START,0));
+  for(j=0;j<100;j++){tick(0x40);assert(covox_write(&i,&f,(const char *)chunk,COVOX_CHUNK)==-EAGAIN);}
+  assert(covox_used(&pcm)==COVOX_CAPACITY-100&&pcm.tail==100);
+  interrupt_sleep=1;sleep_calls=0;assert(covox_ioctl(&i,&f,COVOX_WAIT,0)==-EINTR&&sleep_calls==1);
+  for(j=100;j<COVOX_CAPACITY-COVOX_WATERMARK;j++)tick(0x40);
+  assert(!covox_ioctl(&i,&f,COVOX_WAIT,0));
+  assert(covox_write(&i,&f,(const char *)chunk,COVOX_CHUNK)==COVOX_CHUNK);
+  assert(covox_used(&pcm)==COVOX_WATERMARK+COVOX_CHUNK&&!pcm.underrun);
+  assert(!covox_close(&i,&f));
+  puts("PASS: high-rate refill backpressure rejects tiny writes, permits bounded wait and bulk refill");
+ }
+ assert(!covox_open(&i,&f));
+ assert(!covox_ioctl(&i,&f,COVOX_FAST,0));
+ assert(covox_ioctl(&i,&f,COVOX_TRACE,1)==-EINVAL&&!covox_trace);
+ assert(!covox_ioctl(&i,&f,COVOX_FAST,1));
+ assert(!covox_ioctl(&i,&f,COVOX_TRACE,1));
+ assert(covox_ioctl(&i,&f,COVOX_FAST,0)==-EINVAL&&fast_mode);
+ assert(covox_ioctl(&i,&f,COVOX_RATE,8192)==8192);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ /* Defensive start check even if an inconsistent state is forced. */
+ fast_mode=0;assert(covox_ioctl(&i,&f,COVOX_START,0)==-EINVAL&&!pcm.running);fast_mode=1;
+ assert(!covox_ioctl(&i,&f,COVOX_START,0)&&covox_fast_active);
+ assert(covox_ioctl(&i,&f,COVOX_TRACE,0)==-EBUSY);
+ assert(!covox_close(&i,&f));
+ assert(!covox_open(&i,&f)&&!covox_trace&&fast_mode);
+ assert(!covox_close(&i,&f));puts("PASS: generic plus trace rejected in both orders and at start; fast trace lifecycle");
+ /* PIT arms at an existing logical timer boundary, without touching RTC. */
+ assert(!covox_open(&i,&f));assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(covox_ioctl(&i,&f,COVOX_FAST,0)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_TRACE,1)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_RATE,22050)==22050);
+ assert(covox_ioctl(&i,&f,COVOX_DIVISOR,0)==54);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ {int old_rtc=rtc_writes;
+ assert(!covox_ioctl(&i,&f,COVOX_START,0)&&covox_pit_state==COVOX_PIT_ARM);
+ assert(rtc_writes==old_rtc&&!covox_fast_active);
+ assert(covox_ioctl(&i,&f,COVOX_CLOCK,0)==-EBUSY);
+ assert(!covox_close(&i,&f)&&covox_pit_state==COVOX_PIT_IDLE);
+ assert(!covox_open(&i,&f)&&!pit_mode);
+ assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ covox_pit_state=COVOX_PIT_PLAY; /* boundary transition tested in asm fixture */
+ assert(!covox_close(&i,&f)&&covox_pit_state==COVOX_PIT_TAIL&&dac==128&&rtc_writes==old_rtc);
+ assert(!covox_open(&i,&f)); assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(covox_ioctl(&i,&f,COVOX_START,0)==-EBUSY);
+ assert(!covox_close(&i,&f)); covox_pit_state=COVOX_PIT_IDLE;
+ }
+ assert(!covox_open(&i,&f)); pcm.head=pcm.tail=0x7ffffffeU;
+ assert(covox_write(&i,&f,(const char *)b,3)==-EFBIG);
+ assert(covox_write(&i,&f,(const char *)b,1)==1);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));tick(0x40);
+ assert(covox_ioctl(&i,&f,COVOX_PLAYED,0)==0x7fffffff);
+ assert(covox_write(&i,&f,(const char *)b,1)==-EFBIG);
+ assert(!covox_close(&i,&f));
+ /* Stop discards only pending bytes, preserving played count and safe index. */
+ assert(!covox_open(&i,&f));assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));tick(0x40);
+ assert(!covox_ioctl(&i,&f,COVOX_STOP,0)&&pcm.head==pcm.tail&&pcm.tail==1);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));tick(0x40);assert(dac==0&&pcm.tail==2);
+ assert(!covox_close(&i,&f));
+ puts("PASS: bounded monotonic positions, discard/restart and scalar ioctl limit");
+ puts("PASS: PIT configuration, RTC isolation, arm cancellation, tail restoration request, and option validation");
+ puts("PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration");return 0;}

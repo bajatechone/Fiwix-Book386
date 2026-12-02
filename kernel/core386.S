@@ -10,6 +10,7 @@
 #include <fiwix/config.h>
 #include <fiwix/segments.h>
 #include <fiwix/unistd.h>
+#include <fiwix/covox.h>
 
 #define CR0_MP	~(0x00000002)	/* CR0 bit-01 MP (Monitor Coprocessor) */
 #define CR0_EM	0x00000004	/* CR0 bit-02 EM (Emulation) */
@@ -199,7 +200,85 @@ BUILD_EXCEPTION_SIMUL_ERR(31, except31)	/* INTEL RESERVED */
 	RESTORE_ALL							;\
 	iret
 
-BUILD_IRQ(0, irq0)
+/* Experimental PIT PCM. IRQ0 is highest-priority on the master PIC.
+ * Keep fast samples separate from the ordinary scheduler path. The phase
+ * accumulator uses actual PIT oscillator clocks, not requested Hz. */
+.align 4
+.globl irq0; irq0:
+ cmpl $COVOX_PIT_PLAY, %ss:covox_pit_state
+ jne .Lpit_other_state
+ pushl %eax
+ pushl %edx
+ incl %ss:covox_pit_irqs
+ movl %ss:covox_pcm+COVOX_TAIL, %edx
+ cmpl %ss:covox_pcm+COVOX_HEAD, %edx
+ je .Lpit_empty
+ andl $(COVOX_CAPACITY - 1), %edx
+ movb %ss:covox_pcm(%edx), %al
+ incl %ss:covox_pcm+COVOX_TAIL
+.Lpit_dac:
+ movw $COVOX_PORT, %dx
+ outb %al, %dx
+.Lpit_phase:
+ movl %ss:covox_pit_phase, %edx
+ addl %ss:covox_pit_divisor, %edx
+ cmpl $COVOX_PIT_PERIOD, %edx
+ jae .Lpit_tick_due
+ movl %edx, %ss:covox_pit_phase
+.Lpit_fast_return:
+ incl %ss:kstat+COVOX_KSTAT_IRQS_OFF
+ movb $0x20, %al
+ outb %al, $0x20
+ popl %edx
+ popl %eax
+ iret
+.Lpit_other_state:
+ cmpl $COVOX_PIT_IDLE, %ss:covox_pit_state
+ je irq0_generic
+ pushl %eax
+ pushl %edx
+ cmpl $COVOX_PIT_ARM, %ss:covox_pit_state
+ je .Lpit_arm
+ jmp .Lpit_phase
+.Lpit_empty:
+ movb $128, %al
+ cmpl $0, %ss:covox_pcm+COVOX_EOF_OFF
+ jne .Lpit_dac
+ cmpl $0x7fffffff, %ss:covox_pcm+COVOX_UNDERRUN_OFF
+ jae .Lpit_dac
+ incl %ss:covox_pcm+COVOX_UNDERRUN_OFF
+ jmp .Lpit_dac
+.Lpit_tick_due:
+ subl $COVOX_PIT_PERIOD, %edx
+ movl %edx, %ss:covox_pit_phase
+ cmpl $COVOX_PIT_TAIL, %ss:covox_pit_state
+ jne .Lpit_normal_tick
+ /* Restore normal PIT on a logical tick edge. Sub-sample remainder
+  * (less than one sample interval) is discarded at this transition. */
+ movb $0x34, %al
+ outb %al, $0x43
+ movb $(COVOX_PIT_PERIOD & 255), %al
+ outb %al, $0x40
+ movb $(COVOX_PIT_PERIOD >> 8), %al
+ outb %al, $0x40
+ movl $0, %ss:covox_pit_phase
+ movl $COVOX_PIT_IDLE, %ss:covox_pit_state
+ jmp .Lpit_normal_tick
+.Lpit_arm:
+ movb $0x34, %al
+ outb %al, $0x43
+ movl %ss:covox_pit_divisor, %eax
+ outb %al, $0x40
+ movb %ah, %al
+ outb %al, $0x40
+ movl $COVOX_PIT_PLAY, %ss:covox_pit_state
+ jmp .Lpit_normal_tick
+.Lpit_normal_tick:
+ /* Generic IRQ0 owns this EOI and statistics; no double acknowledgment. */
+ popl %edx
+ popl %eax
+ jmp irq0_generic
+BUILD_IRQ(0, irq0_generic)
 BUILD_IRQ(1, irq1)
 BUILD_IRQ(2, irq2)
 BUILD_IRQ(3, irq3)
@@ -207,7 +286,84 @@ BUILD_IRQ(4, irq4)
 BUILD_IRQ(5, irq5)
 BUILD_IRQ(6, irq6)
 BUILD_IRQ(7, irq7)
-BUILD_IRQ(8, irq8)
+/* IRQ8 PCM fast path: SS is the flat kernel data segment on interrupt
+ * entry (including ring-3 stack switch); do not assume DS/ES/FS/GS are
+ * valid. IF remains clear. No C calls, per-sample PIC mask, scheduling,
+ * bottom halves or user memory access. Normal IRQ0 handles those duties.
+ * Clear RTC interrupt source BEFORE sending PIC EOIs. */
+.align 4
+.globl irq8; irq8:
+	cmpl $0, %ss:covox_fast_active
+	je irq8_generic
+	pushl %eax
+	pushl %edx
+	incl %ss:kstat+COVOX_KSTAT_IRQS_OFF
+	incl %ss:covox_interrupt
+	movb $0x0c, %al
+	outb %al, $0x70
+	inb $0x71, %al
+	testb $0x40, %al
+	jz 4f
+	movl %ss:covox_pcm+COVOX_TAIL, %edx
+	cmpl %ss:covox_pcm+COVOX_HEAD, %edx
+	je 2f
+	andl $(COVOX_CAPACITY - 1), %edx
+	movb %ss:covox_pcm(%edx), %al
+	incl %ss:covox_pcm+COVOX_TAIL
+	jmp 3f
+2:
+	movb $128, %al
+	cmpl $0, %ss:covox_pcm+COVOX_EOF_OFF
+	jne 3f
+	cmpl $0x7fffffff, %ss:covox_pcm+COVOX_UNDERRUN_OFF
+	jae 3f
+	incl %ss:covox_pcm+COVOX_UNDERRUN_OFF
+3:
+	movw $COVOX_PORT, %dx
+	outb %al, %dx
+    /* Optional PIT phase probe, never reprograms the PIT. The modulo gap
+     * cannot distinguish pauses of a full 10ms PIT period or longer. */
+    cmpl $0, %ss:covox_trace
+    je 4f
+    xorl %eax, %eax
+    outb %al, $0x43
+    inb $0x40, %al
+    movb %al, %dl
+    inb $0x40, %al
+    movb %al, %dh
+    movzwl %dx, %edx
+    movl %ss:covox_prev_count, %eax
+    movl %edx, %ss:covox_prev_count
+    cmpl $-1, %eax
+    je 4f
+    subl %edx, %eax
+    jnc 5f
+    addl $COVOX_PIT_PERIOD, %eax
+5:
+    incl %ss:covox_gap_count
+    cmpl %ss:covox_min_gap, %eax
+    jae 6f
+    movl %eax, %ss:covox_min_gap
+6:
+    cmpl %ss:covox_max_gap, %eax
+    jbe 7f
+    movl %eax, %ss:covox_max_gap
+7:
+    cmpl %ss:covox_late_limit, %eax
+    jbe 8f
+    incl %ss:covox_late_gaps
+8:
+    cmpl %ss:covox_short_limit, %eax
+    jae 4f
+    incl %ss:covox_short_gaps
+4:
+	movb $0x20, %al
+	outb %al, $0xa0
+	outb %al, $0x20
+	popl %edx
+	popl %eax
+	iret
+BUILD_IRQ(8, irq8_generic)
 BUILD_IRQ(9, irq9)
 BUILD_IRQ(10, irq10)
 BUILD_IRQ(11, irq11)

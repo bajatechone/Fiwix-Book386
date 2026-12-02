@@ -21,6 +21,18 @@ for name in iopermtest kernelbench mempressure swapctl swappressure opltest; do
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
 done
 
+for name in covoxplay covoxtest; do
+    extra=(); [[ $name == covoxtest ]] && extra=(-DCOVOX_TEST)
+    gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+        -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none "${extra[@]}" \
+        "$book386/guest/start.S" "$book386/guest/covoxplay.c" -o "$output/$name"
+done
+
+# The fixed integer workload used in the C5/C6 guest benchmarks.
+gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+    -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none -DEXPECTED=0xd8e1b4d9U \
+    "$book386/guest/start.S" "$book386/guest/covoxbench.c" -o "$output/covoxbench"
+
 for source in "$x87"/x87-*.S; do
     name=$(basename "$source" .S)
     [[ $name == x87-pending-probe ]] && continue

@@ -14,9 +14,9 @@ system.** This repository currently contains a modified kernel, hardware
 drivers, build tools, regression tests, and selected user-space utilities
 for use with an existing FiwixOS installation. It integrates the V047
 performance preview (v0.4.0-pre7), RTL8019AS driver v0.2.0, x87 emulation
-v0.8.0, and experimental OPL3 audio milestones A1–A4. Native support for
-the onboard Covox 8-bit PCM DAC is the next audio development milestone
-(work in progress; no PCM driver is available yet). Development and
+v0.8.0, OPL3 audio milestones A1–A4, and native Covox PCM milestones C1–C6.
+C5 is the last fully guest-regression-tested audio kernel; C6 is the current
+experimental performance build. Development and
 validation have primarily taken place in 86Box; full compatibility with
 physical Book386 hardware has not yet been established.
 
@@ -30,8 +30,8 @@ Ethernet, and an optional 387SX math coprocessor.
 The [manufacturer's audio board documentation](https://www.8086cpu.com/lm6/112.html)
 describes the OPL3 interface at I/O port `0x388` and the Covox DAC at
 `0x278`. The Covox interface is not a Sound Blaster DSP and requires
-CPU-timed sample output. Native Covox PCM support is in progress and is
-not included in the current build.
+CPU-timed sample output. C6 provides native PCM and WAV playback without
+requiring a math coprocessor. See [current audio status](tools/book386/audio/AUDIO-STATUS.md).
 
 [Official Book386 product information, specifications and schematics](https://8086cpu.com/lm4/109.html)
 
@@ -60,11 +60,12 @@ through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
 | --- | --- |
 | ISA Ethernet | RTL8019AS and NE2000 support through lwIP, including ISA Plug and Play activation, station address and card SRAM checks, and 8-bit and 16-bit programmed I/O transfers. |
 | 386 compatibility | Optional user-mode `CMPXCHG` emulation on a 386 for compatible binaries that use that instruction. |
-| Floating point | A Berkeley SoftFloat-backed x87 fallback when the machine has no FPU. It covers 80-bit arithmetic, rounding and exception handling, environment save and restore, signal-state snapshots, and selected transcendental operations. A detected hardware coprocessor uses the native path. The experimental x87-to-integer bridge is disabled by default. |
+| Floating point | A Berkeley SoftFloat-backed x87 fallback when the machine has no FPU. It covers 80-bit arithmetic, rounding and exception handling, environment save and restore, signal-state snapshots, and selected transcendental operations. A detected hardware coprocessor uses the native path. Native hardware FPU context switching and exception handling still need verification/implementation. The experimental x87-to-integer bridge is disabled by default. |
 | RAM and process overhead | Faster copy and fill routines, compact physical-page records, reclaimable buffer descriptor slabs, allocator and page-cache changes, and tighter boot memory reporting. Per-process descriptor and signal data are allocated as needed. A single hardware TSS replaces per-process TSS entries, with I/O permission maps allocated on demand. The default limits are 64 process slots, 256 descriptors per process, and 1,024 system-wide open-file entries. |
 | Serial console | Keeps queued output in order with bounded transmit waits, and includes console regression tests. |
 | Experimental swap | Demand paging for anonymous memory to a marked IDE scratch partition, with swap-slot reference tracking across fork, copy-on-write, exit, and unmap. Zero-page discard and cross-process eviction at safe points reduce pressure. `/proc/swapcheck` audits live PTEs and slot ownership. `swapoff` recovers clean buffers when it needs headroom, revalidates mappings around disk I/O, and keeps swap enabled if the remaining pages cannot fit. |
 | OPL3 FM audio | Native YMF262 register driver at `0x388–0x38b`, optional hardware detection, root-only exclusive `/dev/opl3` access, register validation and automatic mute on close. User-space MIDI playback with a full 128-program FM bank, 47 percussion mappings, and dynamic two-/four-operator voice allocation. |
+| Covox digital audio (C1–C6) | Native `/dev/covox` at `0x278`, 16 KiB queue, optimized i386 IRQ8 and optional IRQ0 paths, bounded refill waits, PCM WAV conversion and automated validation. Output is 8-bit mono; 32/44.1 kHz modes are experimental and not recommended for normal use. |
 
 ## Build the kernel
 
@@ -86,7 +87,7 @@ build can run offline. Run `make clean` before rebuilding with a changed
 configuration.
 
 `make check` inspects the linked ELF32/i386 kernel and runs the allocator,
-paging, swap-slot, swap-probe, x87, OPL3 and MIDI host regressions. The x87 harness links a
+paging, swap-slot, swap-probe, x87, OPL3, MIDI and Covox host regressions. The x87 harness links a
 host build of SoftFloat using the kernel's 8086 specialization. These tests
 exercise kernel code through host fixtures. `make book386-tests` builds the
 test commands and the x87 capture tool in `build/book386-tests/bin/` for use
@@ -179,6 +180,43 @@ midiplay --check /usr/share/midi/gm-audition.mid
 and regression details. User-supplied MIDI songs are not redistributed here;
 you can copy your own MIDI files into the guest.
 
+## Covox digital audio (C1–C6)
+
+Configure 86Box with the LPT DAC / Covox Speech Thing at port `0x278`.
+On the real Book386, enable the onboard Covox according to the hardware manual.
+The DAC cannot be reliably autodetected. Install the rebuilt kernel and guest
+utilities as above; create the root-only character device if missing:
+
+```sh
+mknod /dev/covox c 241 0
+chmod 600 /dev/covox
+covoxtest 8192
+covoxplay 8192 song.raw
+covoxplay -p 22050 song22k.raw
+covoxplay -p -w song22k.wav
+```
+
+RTC mode (the current default) supports 2048, 4096 and 8192 Hz; `-p` selects
+the experimental high-priority PIT clock with logical 100 Hz system ticks.
+The recommended conservative rate is 8192 Hz. PIT 22050 Hz is a promising
+higher-quality mode. 11025/16000 Hz have reported distortion; 32000 Hz appeared
+to stall under load and 44100 Hz manual playback was severely distorted.
+The WAV player downmixes integer 8/16-bit mono/stereo input to unsigned 8-bit
+mono at the input sample rate; it does not yet resample. No FPU is required.
+
+For a local raw recording, convert on a Linux host:
+
+```sh
+ffmpeg -i song.mp3 -ac 1 -ar 8192 -f u8 song.raw
+ffmpeg -i song.mp3 -ac 1 -ar 22050 -f u8 song22k.raw
+```
+
+See [audio development status and roadmap](tools/book386/audio/AUDIO-STATUS.md),
+[driver notes](tools/book386/audio/COVOX.md), and the
+[C6 benchmark scripts](tools/book386/audio/covox-validation/README.md).
+Private music is not redistributed. Do not run experimental high rates on
+an irreplaceable disk image; retain a validated C5 fallback.
+
 ## Validation status
 
 The V047 development image passed these tests on the 16 MiB 386SX
@@ -206,10 +244,20 @@ OPL3 tone output (A1) and MIDI playback (A2) were reported working in 86Box
 using the Sound Blaster 16 with Nuked OPL3. AdLib Gold was silent in that
 configuration. A3/A4 instrument and voice-allocation host simulations pass;
 audible quality, timing under load, and the real Book386 remain unverified.
-Native Covox PCM support is the next audio development milestone (work in
-progress; implementation and testing remain outstanding). Experimental digital
-audio through OPL3, software wavetable synthesis, MP3 decoding and OSS
-compatibility are future work.
+Covox C3 and C5 guest kernel regressions passed with zero failures. C6 host
+checks passed and four concurrent 60-second PCM tests (8192–22050 Hz) reported
+zero queue underruns, including actual swap activity with a clean slot audit.
+The 32 kHz short test passed sample accounting, but the concurrent run
+appeared to freeze and was interrupted. C6's final guest kerneltest and
+44.1 kHz automated tests were not reached. Guest clocks and sample counters
+alone cannot establish real-time accuracy or audible quality.
+
+Next: C7 audio fidelity, interrupt latency, reliable cancellation, fixed-point
+resampling, conservative profiles, short benchmarks and local media import;
+C8 OSS compatibility; C9 fixed-point MP3 feasibility; C10 tracker playback;
+C11 software wavetable synthesis; C12 integrated audio and hardware validation.
+The broader goal remains a complete installable lightweight Unix-like system.
+Physical 387SX context isolation and real Book386 testing are outstanding.
 
 ## License
 

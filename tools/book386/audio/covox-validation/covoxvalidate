@@ -1,0 +1,45 @@
+#!/bin/bash
+# C6 throughput: 60-second PCM windows; choose one rate or all previously validated rates.
+if [ "$(cat /var/tmp/perf-build-label)" != v047-covox-c6 ]; then echo 'Wrong image label'; exit 2; fi
+case "${1:-22050}" in
+  8192|11025|16000|22050|32000|44100) rates="${1:-22050}";;
+  all) rates='8192 11025 16000 22050';;
+  *) echo 'Usage: covoxvalidate [8192|11025|16000|22050|32000|44100|all]'; exit 2;;
+esac
+scratch=/var/tmp/covoxvalidate.$$
+mkdir "$scratch" || exit 2
+pid=''
+cleanup(){ if [ -n "$pid" ]; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; fi; rm -f "$scratch"/*; rmdir "$scratch"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+alive(){ kill -0 "$pid" 2>/dev/null && ! grep -q '^Samples played:' "$scratch/audio"; }
+run(){
+ echo '=== C6 validation ==='; date; uname -a; cat /var/tmp/perf-build-label
+ echo '=== Before ==='; cat /proc/meminfo; cat /proc/swapcheck
+ failures=0; invalid=0
+ check(){ echo "=== $* ==="; time "$@"; rc=$?; echo "exit=$rc"; if [ "$rc" -ne 0 ]; then failures=$((failures+1)); fi; }
+ check covoxbench; check kernelbench syscall
+ for rate in $rates; do
+   echo "=== PIT playback at $rate with integer and syscall workloads (60 seconds) ==="
+   covoxplay -p "$rate" "/usr/share/audio/c6-ref-$rate.raw" > "$scratch/audio" 2>&1 & pid=$!
+   sleep 1
+   if ! alive; then echo 'FAIL: playback exited early'; failures=$((failures+1)); fi
+   check covoxbench
+   if alive; then echo 'Integer workload overlap: PASS'; else echo 'WARNING: integer workload may have outlasted playback; comparison invalid'; invalid=$((invalid+1)); fi
+   check kernelbench syscall
+   if alive; then echo 'Syscall workload overlap: PASS'; else echo 'WARNING: syscall workload may have outlasted playback; comparison invalid'; invalid=$((invalid+1)); fi
+   wait "$pid"; rc=$?; pid=''
+   cat "$scratch/audio"; echo "audio exit=$rc"
+   if [ "$rc" -ne 0 ] || ! grep -q "Samples played: $((rate*60)); underrun samples: 0$" "$scratch/audio"; then echo 'FAIL: PCM stream'; failures=$((failures+1)); fi
+   sync
+   if [ "$failures" -ne 0 ]; then echo 'Stopping rate escalation'; break; fi
+ done
+ echo '=== After ==='; cat /proc/meminfo; cat /proc/swapcheck; dmesg | tail -n 80
+ echo "Invalid overlap comparisons: $invalid"
+ echo "=== Finished: $failures failures ==="; return "$failures"
+}
+log=/var/tmp/covoxvalidate.log
+echo "Running C6 throughput validation: $rates. Log: $log"
+# Append each run, so individual high-rate tests do not erase the earlier results.
+run > "$scratch/log" 2>&1; rc=$?; cat "$scratch/log"; cat "$scratch/log" >> "$log"; sync; exit "$rc"

@@ -38,5 +38,6 @@ python3 tools/book386/audio/tools/make-four-bank.py
 ```
 
 Instrument timbres are original FM approximations, not professionally tuned
-or sample-based. No PCM, Covox, MP3 or OSS support is implemented yet.
+or sample-based. The separate [Covox PCM driver](COVOX.md) is now available as C6 development
+code. Native MP3 and OSS support remain future work.
 See BANK.md for patch details.

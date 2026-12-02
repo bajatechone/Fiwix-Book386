@@ -38,12 +38,14 @@ void cmos_write_date(unsigned char addr, unsigned char value)
 unsigned char cmos_read(unsigned char addr)
 {
 	unsigned int flags;
+	unsigned char value;
 
 	SAVE_FLAGS(flags); CLI();
 	outport_b(CMOS_INDEX, addr);
+	value = inport_b(CMOS_DATA);
 	RESTORE_FLAGS(flags);
 
-	return inport_b(CMOS_DATA);
+	return value;
 }
 
 void cmos_write(unsigned char addr, unsigned char value)

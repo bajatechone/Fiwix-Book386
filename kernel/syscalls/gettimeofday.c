@@ -6,6 +6,7 @@
  */
 
 #include <fiwix/kernel.h>
+#include <fiwix/asm.h>
 #include <fiwix/fs.h>
 #include <fiwix/process.h>
 #include <fiwix/time.h>
@@ -18,6 +19,7 @@
 int sys_gettimeofday(struct timeval *tv, struct timezone *tz)
 {
 	int errno;
+ unsigned int flags, seconds, usec;
 
 #ifdef __DEBUG__
 	printk("(pid %d) sys_gettimeofday()\n", current->pid);
@@ -27,13 +29,14 @@ int sys_gettimeofday(struct timeval *tv, struct timezone *tz)
 		if((errno = check_user_area(VERIFY_WRITE, tv, sizeof(struct timeval)))) {
 			return errno;
 		}
-		tv->tv_sec = CURRENT_TIME;
-		tv->tv_usec = ((CURRENT_TICKS % HZ) * 1000000) / HZ;
-		tv->tv_usec += gettimeoffset();
-		if(tv->tv_usec >= 1000000) {
-			tv->tv_sec++;
-			tv->tv_usec -= 1000000;
-		}
+        SAVE_FLAGS(flags); CLI();
+        seconds = CURRENT_TIME;
+        usec = ((CURRENT_TICKS % HZ) * 1000000) / HZ + gettimeoffset();
+        RESTORE_FLAGS(flags);
+        if(usec >= 1000000) { seconds++; usec -= 1000000; }
+        /* Do not touch user pages while interrupts are disabled. */
+        tv->tv_sec = seconds;
+        tv->tv_usec = usec;
 	}
 	if(tz) {
 		if((errno = check_user_area(VERIFY_WRITE, tz, sizeof(struct timezone)))) {

@@ -1,0 +1,80 @@
+#!/bin/bash
+# Single-command C6 guest validation. Higher rates are experimental.
+set -o pipefail
+case "${1:-}" in ''|--full-song) ;; *) echo 'Usage: covoxautotest [--full-song]'; exit 2;; esac
+if [ "$(cat /var/tmp/perf-build-label)" != v047-covox-c6 ]; then echo 'Wrong image label'; exit 2; fi
+if [ "$(id -u)" != 0 ]; then echo 'Run as root'; exit 2; fi
+cd /usr/share/audio || exit 2
+log=/var/tmp/covoxautotest.log
+stage=/var/tmp/covoxautotest.$$
+mkdir "$stage" || exit 2
+trap 'rm -f "$stage/output"; rmdir "$stage"' EXIT
+trap 'echo "INTERRUPTED" | tee -a "$log"; sync; exit 130' INT
+trap 'echo "TERMINATED" | tee -a "$log"; sync; exit 143' TERM
+: > "$log" || exit 2
+: > /var/tmp/covoxvalidate.log || exit 2
+failures=0
+say(){ echo "$*" | tee -a "$log"; }
+step(){
+  local name="$1" rc; shift
+  : > "$stage/output" || return 1
+  say "=== BEGIN: $name ==="; date | tee -a "$log"; sync
+  { time "$@"; } 2>&1 | tee -a "$stage/output" "$log"
+  rc=$?
+  say "=== END: $name; exit=$rc ==="; sync
+  return "$rc"
+}
+pcm(){
+  local expected="$1" name="$2"; shift 2
+  if ! step "$name" "$@"; then return 1; fi
+  if ! grep -q "^Bytes submitted: $expected$" "$stage/output" || ! grep -q "^Samples played: $expected; underrun samples: 0$" "$stage/output" || ! grep -q 'short writes: 0;' "$stage/output"; then
+    say "FAIL: $name sample/underrun/write verification"; sync; return 1
+  fi
+  say "PASS: $name sample accounting"; sync
+}
+validate(){
+  local rate="$1"
+  if ! step "PIT $rate Hz concurrent benchmark (60s)" covoxvalidate "$rate"; then return 1; fi
+  if ! grep -q '^=== Finished: 0 failures ===$' "$stage/output"; then say 'FAIL: missing successful validation summary'; return 1; fi
+  if ! grep -q "^Samples played: $((rate*60)); underrun samples: 0$" "$stage/output" || ! grep -q 'short writes: 0;' "$stage/output"; then say 'FAIL: concurrent PCM accounting'; return 1; fi
+  if grep -q 'WARNING: .*outlasted playback' "$stage/output"; then say "WARNING: $rate throughput overlap incomplete; do not use affected measurements"; fi
+}
+wavfile(){
+  local file="$1" count="$2"
+  case "$count" in ''|*[!0-9]*) say "FAIL: invalid expected WAV frame count for $file"; return 1;; esac
+  if [ "$count" -le 0 ]; then return 1; fi
+  pcm "$count" "WAV playback $file" covoxplay -p -w "$file"
+}
+say '=== C6 automated benchmark ==='; uname -a | tee -a "$log"; cat /var/tmp/perf-build-label | tee -a "$log"
+say 'Experimental rates may stall the guest. If frozen, power off and revert to C5V2. Last BEGIN marker identifies the affected stage.'
+# Validate the known RTC fallback and normal PIT path before risky rates.
+if ! pcm 16384 'RTC 8192 Hz tone/lifecycle' covoxtest 8192; then failures=$((failures+1)); fi
+if [ "$failures" -eq 0 ]; then
+  for rate in 8192 11025 16000 22050; do
+    if ! pcm "$((rate*8))" "PIT $rate Hz streaming/lifecycle" covoxtest -p -s "$rate" || ! validate "$rate"; then failures=$((failures+1)); break; fi
+  done
+fi
+if [ "$failures" -eq 0 ]; then
+  if ! wavfile c6-reference-22k.wav 132300; then failures=$((failures+1)); fi
+fi
+if [ "$failures" -eq 0 ]; then
+  for rate in 32000 44100; do
+    if ! pcm "$((rate*8))" "EXPERIMENTAL PIT $rate Hz streaming/lifecycle" covoxtest -p -s "$rate" || ! validate "$rate"; then failures=$((failures+1)); break; fi
+  done
+fi
+if [ "$failures" -eq 0 ]; then
+  if ! wavfile c6-reference-44k.wav 264600; then failures=$((failures+1)); fi
+fi
+if [ "$failures" -eq 0 ] && [ -r goa44k-test.wav ] && [ -r goa44k-test.frames ]; then
+  if ! wavfile goa44k-test.wav "$(cat goa44k-test.frames)"; then failures=$((failures+1)); fi
+elif [ "$failures" -eq 0 ]; then say 'SKIP: optional GOA 44.1 kHz WAV not installed'; fi
+if [ "$failures" -eq 0 ] && [ "${1:-}" = --full-song ]; then
+  if [ -r goa44k.wav ] && [ -r goa44k.frames ]; then
+    if ! wavfile goa44k.wav "$(cat goa44k.frames)"; then failures=$((failures+1)); fi
+  else say 'SKIP: full GOA WAV not installed'; fi
+fi
+if [ "$failures" -ne 0 ]; then say 'Stopped rate escalation after failure; running general regression if guest is responsive.'; fi
+if ! step 'General kernel regression' kerneltest || ! grep -q '^=== Finished: 0 failures ===$' "$stage/output"; then failures=$((failures+1)); fi
+if ! step 'Final swap integrity audit' cat /proc/swapcheck || ! grep -q '^SwapAudit: PASS$' "$stage/output"; then failures=$((failures+1)); fi
+say "=== AUTOMATED TEST FINISHED: $failures failures ==="; date | tee -a "$log"; sync
+exit "$failures"

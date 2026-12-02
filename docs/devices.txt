@@ -42,6 +42,9 @@ Major | Minor | Device name   | Description
 240                             Book386 experimental FM audio
 	0	/dev/opl3	OPL3 register stream (root only)
 
+241                             Book386 experimental PCM audio
+	0	/dev/covox	Unsigned 8-bit mono PCM (root only)
+
 136				UNIX98 PTY slaves
 	0	/dev/pts/0	first UNIX98 pseudo-TTY
 	1	/dev/pts/1	second UNIX98 pseudo-TTY

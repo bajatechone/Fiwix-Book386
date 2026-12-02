@@ -1,0 +1,21 @@
+#!/bin/bash
+# Optional full recording test. No kernel or raw disk writes.
+set -o pipefail
+file=/usr/share/audio/goa22k.raw
+log=/var/tmp/covoxfulltest.log
+if [ "$(cat /var/tmp/perf-build-label)" != v047-covox-c6 ]; then echo 'Wrong image label'; exit 2; fi
+if [ ! -r "$file" ] || [ "$(wc -c < "$file")" -ne 6537384 ]; then echo 'Missing or unexpected GOA file'; exit 2; fi
+run(){
+  echo '=== C6 full-song playback: 22050 Hz PIT ==='; date; uname -a
+  time covoxplay -p 22050 "$file"
+  rc=$?; echo "audio exit=$rc"; return "$rc"
+}
+run 2>&1 | tee "$log"
+rc=$?
+if [ "$rc" -eq 0 ] && grep -q 'Samples played: 6537384; underrun samples: 0$' "$log"; then
+  echo 'PASS: full song sample count and zero underruns' | tee -a "$log"
+else
+  echo 'FAIL or incomplete full-song test' | tee -a "$log"; rc=1
+fi
+sync
+exit "$rc"

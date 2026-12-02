@@ -24,11 +24,15 @@ void pit_beep_off(unsigned int unused)
 int pit_getcounter0(void)
 {
 	int count;
+    unsigned int flags;
+    /* Audio diagnostics may latch channel 0 from IRQ8: keep both bytes atomic. */
+    SAVE_FLAGS(flags); CLI();
 
 	/* latch counter 0 and read its value */
 	outport_b(MODEREG, SEL_CHAN0);
 	count = inport_b(CHANNEL0);
 	count |= inport_b(CHANNEL0) << 8;
+    RESTORE_FLAGS(flags);
 	return count;
 }
 

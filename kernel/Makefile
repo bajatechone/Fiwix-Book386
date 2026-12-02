@@ -20,6 +20,8 @@ all:	$(OBJS)
 runtime386.o: runtime386.c
 	$(CC) $(CFLAGS) -fno-stack-protector -fcf-protection=none -msoft-float -c -o $@ $<
 
+core386.o: $(FIWIX_INCLUDE)/covox.h
+
 compat386.o: math387.inc
 
 clean:
