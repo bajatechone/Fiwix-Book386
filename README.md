@@ -14,7 +14,9 @@ system.** This repository currently contains a modified kernel, hardware
 drivers, build tools, regression tests, and selected user-space utilities
 for use with an existing FiwixOS installation. It integrates the V047
 performance preview (v0.4.0-pre7), RTL8019AS driver v0.2.0, x87 emulation
-v0.8.0, and experimental OPL3 audio milestones A1–A4. Development and
+v0.8.0, and experimental OPL3 audio milestones A1–A4. Native support for
+the onboard Covox 8-bit PCM DAC is the next audio development milestone
+(work in progress; no PCM driver is available yet). Development and
 validation have primarily taken place in 86Box; full compatibility with
 physical Book386 hardware has not yet been established.
 
@@ -22,7 +24,14 @@ physical Book386 hardware has not yet been established.
 
 The BOOK386 is a portable retro PC built around a 40 MHz 386SX processor
 with 16 MB of RAM, IDE CompactFlash storage, VGA graphics, a Yamaha YMF262-M
-OPL3 synthesizer, RTL8019AS Ethernet, and an optional 387SX math coprocessor.
+OPL3 synthesizer, an onboard Covox-compatible 8-bit mono PCM DAC, RTL8019AS
+Ethernet, and an optional 387SX math coprocessor.
+
+The [manufacturer's audio board documentation](https://www.8086cpu.com/lm6/112.html)
+describes the OPL3 interface at I/O port `0x388` and the Covox DAC at
+`0x278`. The Covox interface is not a Sound Blaster DSP and requires
+CPU-timed sample output. Native Covox PCM support is in progress and is
+not included in the current build.
 
 [Official Book386 product information, specifications and schematics](https://8086cpu.com/lm4/109.html)
 
@@ -197,8 +206,10 @@ OPL3 tone output (A1) and MIDI playback (A2) were reported working in 86Box
 using the Sound Blaster 16 with Nuked OPL3. AdLib Gold was silent in that
 configuration. A3/A4 instrument and voice-allocation host simulations pass;
 audible quality, timing under load, and the real Book386 remain unverified.
-Covox PCM, digital audio through OPL3, wavetable synthesis, MP3 decoding and
-OSS compatibility are future work.
+Native Covox PCM support is the next audio development milestone (work in
+progress; implementation and testing remain outstanding). Experimental digital
+audio through OPL3, software wavetable synthesis, MP3 decoding and OSS
+compatibility are future work.
 
 ## License
 
