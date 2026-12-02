@@ -13,6 +13,8 @@ for source in mm/swap-paging.inc mm/swap-slots.inc mm/swap-audit.inc mm/swap-pro
               fs/buffer-slab.inc fs/clean-buffers.inc; do
     ln -s "$root/$source" "$scratch/"
 done
+ln -s "$root/include/fiwix/opl3.h" "$scratch/opl3.h"
+ln -s "$root/drivers/char/opl3-core.inc" "$scratch/opl3-core.inc"
 # Test the VMA teardown path directly from the current kernel.
 awk '/^void release_binary\(/ { exit } /^void free_vma_pages\(/ { copying=1 } copying' \
     "$root/mm/mmap.c" > "$scratch/free-vma.inc"
@@ -27,3 +29,6 @@ for source in "$scratch"/tests/test-*.c; do
 done
 
 bash "$book386/x87/tests/run-host.sh" --real "$root/softfloat"
+
+python3 "$book386/audio/tools/make-audition.py" "$scratch/midi"
+bash "$book386/audio/tests/run.sh" "$scratch/midi/"*.mid

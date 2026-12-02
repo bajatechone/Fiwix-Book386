@@ -3,7 +3,8 @@
 **Work in progress.** A fork of Jordi Sanfeliu's Fiwix kernel for the 40 MHz
 386SX Book386. The initial target is a 16 MiB machine with IDE storage and
 an optional 80387SX. The current branch integrates the V047 performance
-preview (v0.4.0-pre7), the RTL8019AS driver v0.2.0, and x87 emulation v0.8.0.
+preview (v0.4.0-pre7), the RTL8019AS driver v0.2.0, x87 emulation v0.8.0,
+and the experimental OPL3 audio milestones A1–A4.
 
 The fork retains the Git history of [upstream Fiwix](https://github.com/mikaku/Fiwix)
 through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
@@ -19,6 +20,7 @@ through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
 | RAM and process overhead | Faster copy and fill routines, compact physical-page records, reclaimable buffer descriptor slabs, allocator and page-cache changes, and tighter boot memory reporting. Per-process descriptor and signal data are allocated as needed. A single hardware TSS replaces per-process TSS entries, with I/O permission maps allocated on demand. The default limits are 64 process slots, 256 descriptors per process, and 1,024 system-wide open-file entries. |
 | Serial console | Keeps queued output in order with bounded transmit waits, and includes console regression tests. |
 | Experimental swap | Demand paging for anonymous memory to a marked IDE scratch partition, with swap-slot reference tracking across fork, copy-on-write, exit, and unmap. Zero-page discard and cross-process eviction at safe points reduce pressure. `/proc/swapcheck` audits live PTEs and slot ownership. `swapoff` recovers clean buffers when it needs headroom, revalidates mappings around disk I/O, and keeps swap enabled if the remaining pages cannot fit. |
+| OPL3 FM audio | Native YMF262 register driver at `0x388–0x38b`, optional hardware detection, root-only exclusive `/dev/opl3` access, register validation and automatic mute on close. User-space MIDI playback with a full 128-program FM bank, 47 percussion mappings, and dynamic two-/four-operator voice allocation. |
 
 ## Build the kernel
 
@@ -40,7 +42,7 @@ build can run offline. Run `make clean` before rebuilding with a changed
 configuration.
 
 `make check` inspects the linked ELF32/i386 kernel and runs the allocator,
-paging, swap-slot, swap-probe and x87 host regressions. The x87 harness links a
+paging, swap-slot, swap-probe, x87, OPL3 and MIDI host regressions. The x87 harness links a
 host build of SoftFloat using the kernel's 8086 specialization. These tests
 exercise kernel code through host fixtures. `make book386-tests` builds the
 test commands and the x87 capture tool in `build/book386-tests/bin/` for use
@@ -90,6 +92,49 @@ swaptest 64 basic
 
 For x87 capture and comparison, see the [80387 conformance guide](tools/book386/x87/conformance/README.md).
 
+## OPL3 sound and MIDI (A1–A4)
+
+The kernel uses only the Yamaha OPL3 FM register interface, not the Sound
+Blaster DSP or DMA. No FPU, Covox, host MIDI synth or new timer IRQ is required.
+For 86Box use an ISA Sound Blaster 16 and Nuked OPL3; this is a functional
+FM test configuration, not an exact model of the Book386 sound board.
+
+After `make -j4 && make check && make book386-tests`, copy the rebuilt kernel
+and the guest commands as described above. Copy `build/book386-tests/share/midi/`
+into `/usr/share/midi/` in the guest. As root, create the device node once if
+it is missing and check the hardware:
+
+```sh
+mknod /dev/opl3 c 240 0
+chmod 600 /dev/opl3
+dmesg | grep -i opl3
+opltest
+midiplay /usr/share/midi/gm-audition.mid
+midiplay /usr/share/midi/gm-drums.mid
+```
+
+The MIDI player supports Standard MIDI File formats 0 and 1, tempo changes,
+running status, pitch bend, volume/expression, velocity, stereo pan and sustain.
+The original experimental instrument bank covers 128 melodic programs in
+both two- and four-operator variants, plus 47 two-operator percussion mappings.
+The balanced default allows up to four four-op voices (14 logical notes when
+all four are occupied); `--max-4op` allows six (12 logical notes when all six
+are occupied), and `--2op` allows 18 two-op voices. Free channels are allocated
+dynamically, with two-op fallback and voice stealing if needed. Ctrl-C stops
+playback. FM approximations are not sampled General MIDI instruments.
+
+```sh
+midiplay --2op /usr/share/midi/gm-audition.mid
+midiplay --max-4op /usr/share/midi/gm-audition.mid
+midiplay --check /usr/share/midi/gm-audition.mid
+```
+
+`--check` simulates register playback without sound. See
+[the instrument bank](tools/book386/audio/BANK.md) and
+[the driver and player notes](tools/book386/audio/README.md) for ABI, limitations,
+and regression details. User-supplied MIDI songs are not redistributed here;
+you can copy your own MIDI files into the guest.
+
 ## Validation status
 
 The V047 development image passed these tests on the 16 MiB 386SX
@@ -113,7 +158,12 @@ Open work includes networking under swap pressure, deliberate RAM and swap
 exhaustion recovery, and comparison with a physical 80387. The x87 host mock
 matched 926 of 934 cases against a modern x87 reference, with eight differences
 under review. Swap currently supports the dedicated marked ATA partition.
-Audio support is planned.
+OPL3 tone output (A1) and MIDI playback (A2) were reported working in 86Box
+using the Sound Blaster 16 with Nuked OPL3. AdLib Gold was silent in that
+configuration. A3/A4 instrument and voice-allocation host simulations pass;
+audible quality, timing under load, and the real Book386 remain unverified.
+Covox PCM, digital audio through OPL3, wavetable synthesis, MP3 decoding and
+OSS compatibility are future work.
 
 ## License
 

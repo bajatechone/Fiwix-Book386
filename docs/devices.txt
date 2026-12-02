@@ -39,6 +39,9 @@ Major | Minor | Device name   | Description
 29				Universal framebuffer
 	0	/dev/fb0	first framebuffer
 
+240                             Book386 experimental FM audio
+	0	/dev/opl3	OPL3 register stream (root only)
+
 136				UNIX98 PTY slaves
 	0	/dev/pts/0	first UNIX98 pseudo-TTY
 	1	/dev/pts/1	second UNIX98 pseudo-TTY

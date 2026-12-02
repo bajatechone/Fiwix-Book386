@@ -15,7 +15,7 @@ mkdir -p -- "$output"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-for name in iopermtest kernelbench mempressure swapctl swappressure; do
+for name in iopermtest kernelbench mempressure swapctl swappressure opltest; do
     gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
         -nostdlib -no-pie -static -Wl,--build-id=none \
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
@@ -41,4 +41,9 @@ ld -m elf_i386 -o "$output/x87-capture" "$scratch/x87.o"
 
 install -m 755 "$book386/guest"/{consoletest,kerneltest,memtest,swaptest} \
     "$x87"/{x87test,x87conformance} "$output/"
+audio="$book386/audio"
+gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+    -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none \
+    "$audio/src/start.S" "$audio/src/midiplay.c" -o "$output/midiplay"
+python3 "$audio/tools/make-audition.py" "$1/share/midi"
 printf 'Guest programs written to %s\n' "$output"

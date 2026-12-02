@@ -15,6 +15,7 @@
 #include <fiwix/memdev.h>
 #include <fiwix/serial.h>
 #include <fiwix/lp.h>
+#include <fiwix/opl3.h>
 #include <fiwix/ramdisk.h>
 #include <fiwix/floppy.h>
 #include <fiwix/ata.h>
@@ -49,6 +50,7 @@ int kswapd(void)
 	memdev_init();
 	serial_init();
 	lp_init();
+	opl3_init();
 #ifdef CONFIG_UNIX98_PTYS
 	pty_init();
 #endif /* CONFIG_UNIX98_PTYS */
