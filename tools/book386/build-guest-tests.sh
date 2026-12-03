@@ -33,6 +33,15 @@ gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
     -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none -DEXPECTED=0xd8e1b4d9U \
     "$book386/guest/start.S" "$book386/guest/covoxbench.c" -o "$output/covoxbench"
 
+# C7 recovery and storage diagnostics.
+for name in c7read covoxrecover covoxbench-short; do
+    extra=(); [[ $name != covoxbench-short ]] || extra=(-DEXPECTED=0x569f2e89)
+    gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+        -nostdlib -no-pie -static -Wl,--build-id=none "${extra[@]}" \
+        "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
+done
+install -m 755 "$book386/audio/c7-validation/guest/bin/"* "$output/"
+
 for source in "$x87"/x87-*.S; do
     name=$(basename "$source" .S)
     [[ $name == x87-pending-probe ]] && continue

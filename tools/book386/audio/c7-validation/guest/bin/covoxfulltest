@@ -1,0 +1,3 @@
+#!/bin/bash
+# Only reproduce the live RTC path explicitly, never automatically run a second full song.
+exec covoxautotest --rtc

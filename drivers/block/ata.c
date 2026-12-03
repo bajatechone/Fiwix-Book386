@@ -546,11 +546,14 @@ void irq_ide1(int num, struct sigcontext *sc)
 	}
 }
 
+extern unsigned int c7_ata_timeouts;
+
 void ide0_timer(unsigned int arg)
 {
 	struct ide *ide;
 
 	ide = &ide_table[IDE_PRIMARY];
+	c7_ata_timeouts++;
 	ide->irq_timeout = 1;
 	ide->wait_interrupt = 0;
 	ata_end_request(ide);
@@ -561,6 +564,7 @@ void ide1_timer(unsigned int arg)
 	struct ide *ide;
 
 	ide = &ide_table[IDE_SECONDARY];
+	c7_ata_timeouts++;
 	ide->irq_timeout = 1;
 	ide->wait_interrupt = 0;
 	ata_end_request(ide);
@@ -610,6 +614,14 @@ void ata_error(struct ide *ide, int status)
 	printk("\n");
 }
 
+unsigned int c7_ata_slow, c7_ata_max_poll, c7_ata_poll_fail, c7_ata_timeouts;
+static void c7_ata_poll(unsigned int n, int failed)
+{
+	if(n > 1) c7_ata_slow++;
+	if(n > c7_ata_max_poll) c7_ata_max_poll = n;
+	if(failed) c7_ata_poll_fail++;
+}
+
 void ata_delay(void)
 {
 	int n;
@@ -639,10 +651,12 @@ int ata_wait_nobusy(struct ide *ide)
 	for(n = 0; n < retries; n++) {
 		status = inport_b(ide->base + ATA_STATUS);
 		if(!(status & ATA_STAT_BSY)) {
+			c7_ata_poll(n + 1, 0);
 			return 0;
 		}
 		ata_delay();
 	}
+	c7_ata_poll(n, 1);
 	return status;
 }
 
@@ -657,16 +671,19 @@ int ata_wait_state(struct ide *ide, unsigned char state)
 		status = inport_b(ide->base + ATA_STATUS);
 		if(!(status & ATA_STAT_BSY)) {
 			if(status & (ATA_STAT_ERR | ATA_STAT_DWF)) {
+				c7_ata_poll(n + 1, 1);
 				return status;
 			}
 			if(status & state) {
+				c7_ata_poll(n + 1, 0);
 				return 0;
 			}
 		}
 		ata_delay();
 	}
 
-	return status;
+	c7_ata_poll(n, 1);
+	return status ? status : ATA_STAT_BSY;
 }
 
 int ata_io(struct ide *ide, struct ata_drv *drive, __off_t offset, int nrsectors)
@@ -733,6 +750,7 @@ void ata_end_request(struct ide *ide)
 			if(br->head_group) {
 				brh = br->head_group;
 				brh->left--;
+				if(br->errno < 0 && brh->errno >= 0) brh->errno = br->errno;
 				if(!brh->left) {
 					wakeup(brh);
 				}

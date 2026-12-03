@@ -1,0 +1,51 @@
+#!/bin/bash
+# C7E: foreground storage test; no background workers, pre-test sync or DAC.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7e ] || { echo 'Need C7E as root'; exit 2; }
+mode=${1:---storage}
+case "$mode" in
+ --storage|--decode) ;;
+ --raw|--rtc|--pit|--pressure|--regression) exec /bin/covoxc7dtest "$mode";;
+ *) echo 'Usage: covoxautotest [--storage|--decode|--raw|--rtc|--pit|--pressure|--regression]'; exit 2;;
+esac
+cd /usr/share/audio || exit 2
+read -r bytes crc frames rawbytes rawcrc < c7d-manifest || exit 2
+for v in "$bytes" "$crc" "$frames"; do case "$v" in ''|*[!0-9]*) echo 'Invalid manifest'; exit 2;; esac; done
+base=/var/tmp/c7e-${mode#--}; log=$base.log; stage=$base-stage.log
+: > "$log"; : > "$stage"
+say(){ printf '%s\n' "$*"; printf '%s\n' "$*" >> "$log"; }
+snap(){ { date; cat /proc/c7diag; cat /proc/meminfo; cat /proc/interrupts; } > "$1"; }
+val(){ local key="$1" k v rest; while read -r k v rest; do if [ "$k" = "$key:" ]; then echo "$v"; return 0; fi; done < "$2"; return 1; }
+trap 'say INTERRUPTED; exit 130' INT TERM
+say "=== C7E $mode: foreground, no DAC ==="
+say "WAV bytes=$bytes frames=$frames expected CRC32=$crc"
+say 'BEFORE SNAPSHOT'; snap "$base-before.log" || exit 1
+say "=== BEGIN: $mode ==="; say "Progress file: $stage (sysdiag on tty2 if needed)"
+# No initial sync; prior C7D disk snapshot never reached its child PID marker.
+if [ "$mode" = --storage ]; then
+ { time c7read goa44k.wav; } > "$stage" 2>&1; rc=$?
+else
+ { time covoxplay -b -l -w goa44k.wav; } > "$stage" 2>&1; rc=$?
+fi
+say "=== CHILD EXIT: $rc ==="; cat "$stage"; cat "$stage" >> "$log"
+say 'AFTER SNAPSHOT'; snap "$base-after.log" || exit 1
+for key in SwapPagesOut SwapPagesIn SwapIOErrors SwapReclaimCalls CleanReclaimPasses CleanReclaimFrames CleanReclaimAvoidedSwap BufferReusePreferred; do
+ a=$(val "$key" "$base-before.log") || { say "Missing $key before"; exit 1; }
+ b=$(val "$key" "$base-after.log") || { say "Missing $key after"; exit 1; }
+ say "$key: before=$a after=$b delta=$((b-a))"
+ if [ "$key" = SwapPagesOut ]; then outs=$((b-a)); fi
+ if [ "$key" = SwapIOErrors ]; then errors=$((b-a)); fi
+done
+if [ "$rc" != 0 ]; then say 'FAIL: foreground child'; exit 1; fi
+if [ "$mode" = --storage ]; then
+ grep -qx "READ total=$bytes" "$stage" && grep -qx "CRC32 decimal=$crc" "$stage" || { say 'FAIL: length or CRC32 mismatch'; exit 1; }
+ say 'PASS: full WAV length and CRC32'
+else
+ count=$((frames/44100*8192+frames%44100*8192/44100))
+ grep -qx "WAV frames read: $frames; output frames: $count" "$stage" || { say 'FAIL: frame accounting'; exit 1; }
+ say 'PASS: full decode frame accounting'
+fi
+cat /proc/swapcheck >> "$log"; grep -q '^SwapAudit: PASS' "$log" && [ "$errors" = 0 ] || { say 'FAIL: swap audit or I/O errors'; exit 1; }
+if [ "$outs" -gt 1024 ]; then say 'WARNING: excessive page-outs for no-DAC sequential workload; inspect counters'; fi
+say '=== C7E PHASE FINISHED: 0 integrity failures ==='
+say 'Flushing logs (separate from timed test)...'; sync; say 'SYNC RETURNED'; sync

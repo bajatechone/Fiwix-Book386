@@ -1,3 +1,4 @@
+#include <fiwix/sysrq.h>
 /*
  * fiwix/fs/procfs/data.c
  *
@@ -273,6 +274,11 @@ int data_proc_locks(char *buffer, __pid_t pid)
 	return size;
 }
 
+int data_proc_c7diag(char *buffer, __pid_t pid)
+{
+	(void)pid; return c7_diag(buffer);
+}
+
 int data_proc_swapcheck(char *buffer, __pid_t pid)
 {
     (void)pid;
@@ -311,6 +317,10 @@ int data_proc_meminfo(char *buffer, __pid_t pid)
         size += sprintk(buffer + size, "SwapPagesIn: %u\n", perf_swap_reads());
         size += sprintk(buffer + size, "SwapIOErrors: %u\n", perf_swap_errors());
         size += sprintk(buffer + size, "SwapReclaimCalls: %u\n", perf_swap_reclaims());
+        size += sprintk(buffer + size, "CleanReclaimPasses: %u\n", perf_swap_cache_passes());
+        size += sprintk(buffer + size, "CleanReclaimFrames: %u\n", perf_swap_cache_frames());
+        size += sprintk(buffer + size, "CleanReclaimAvoidedSwap: %u\n", perf_swap_cache_avoided());
+        size += sprintk(buffer + size, "BufferReusePreferred: %u\n", perf_cache_reuse_preferred());
         size += sprintk(buffer + size, "SwapReclaimNoVictim: %u\n", perf_swap_empty());
         size += sprintk(buffer + size, "SwapRemotePagesOut: %u\n", perf_swap_remote());
         size += sprintk(buffer + size, "SwapZeroPagesReclaimed: %u\n", perf_swap_zero());

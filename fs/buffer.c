@@ -26,6 +26,10 @@
 #define NO_GROW		0
 #define GROW_IF_NEEDED	1
 
+#include "cache-policy.inc"
+static unsigned int cache_reuse_preferred;
+unsigned int perf_cache_reuse_preferred(void) { return cache_reuse_preferred; }
+
 struct buffer *buffer_table;		/* buffer pool */
 struct buffer **buffer_hash_table;
 
@@ -343,10 +347,16 @@ static struct buffer *get_free_buffer(int mode, int size)
 	if(!buf || (buf && buf->dev)) {
 		if(mode == GROW_IF_NEEDED) {
 			min = (kstat.total_mem_pages * FREE_PAGES_RATIO) / 100;
-			if(kstat.free_pages > min || (!buf && kstat.free_pages >= 2)) {
-				if((buf = create_buffers(size))) {
-					return buf;
-				}
+			/* A soft cap only: never prevent progress when this size has
+			 * no reusable buffer. Avoid letting streaming reads consume
+			 * most RAM while anonymous pages are evicted. */
+			if(perf_cache_should_grow(kstat.free_pages, min,
+			                          kstat.buffers_size, kstat.total_mem_pages,
+			                          buf != NULL)) {
+				struct buffer *newbuf = create_buffers(size);
+				if(newbuf) return newbuf;
+			} else if(buf && kstat.free_pages > min) {
+				cache_reuse_preferred++;
 			}
 		}
 	}
@@ -492,6 +502,7 @@ int gbread(struct device *d, struct blk_request *brh)
 {
 	struct blk_request *br;
 	struct buffer *buf;
+	unsigned int flags;
 
 	br = brh->next_group;
 	while(br) {
@@ -520,10 +531,15 @@ int gbread(struct device *d, struct blk_request *brh)
 		br = br->next_group;
 	}
 
+	/* The IDE IRQ can finish the final request between a test of left
+	 * and sleep(). Keep IRQs masked across the predicate and sleep enqueue;
+	 * sleep restores this IF state after scheduling. Recheck on every wake. */
+	SAVE_FLAGS(flags); CLI();
 	run_blk_request(d);
-	if(brh->left) {
+	while(brh->left) {
 		sleep(brh, PROC_UNINTERRUPTIBLE);
 	}
+	RESTORE_FLAGS(flags);
 	return brh->errno;
 }
 

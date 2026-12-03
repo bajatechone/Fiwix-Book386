@@ -96,7 +96,7 @@ void run_blk_request(struct device *d)
 		if(br->head_group) {
 			brh = br->head_group;
 			brh->left--;
-			brh->errno = errno;
+			if(brh->errno >= 0) brh->errno = errno;
 			if(!brh->left) {
 				wakeup(brh);
 			}

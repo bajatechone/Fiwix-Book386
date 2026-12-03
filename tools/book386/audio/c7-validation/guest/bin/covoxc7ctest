@@ -1,0 +1,113 @@
+#!/bin/bash
+# C7C: bounded direct children, persistent stage markers. No high-rate tests.
+set -o pipefail
+mode=${1:-}; case "$mode" in ''|--capture) ;; *) echo 'Usage: covoxc7ctest [--capture]'; exit 2;; esac
+[ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7e ] || { echo 'Wrong build'; exit 2; }
+[ "$(id -u)" = 0 ] || { echo 'Run as root'; exit 2; }
+cd /usr/share/audio || exit 2
+log=/var/tmp/covoxautotest.log; [ "$mode" != --capture ] || log=/var/tmp/covox-capture.log
+[ "$mode" != --full-song-only ] || log=/var/tmp/covoxfulltest.log
+out=/var/tmp/covox-stage.log; ao=/var/tmp/covox-parallel-audio.log; wo=/var/tmp/covox-parallel-work.log
+: > "$log" || exit 2
+pid=''; apid=''; wpid=''
+say(){ echo "$*" | tee -a "$log"; }
+stopchildren(){ local p; for p in "$pid" "$apid" "$wpid"; do [ -z "$p" ] || kill -TERM "$p" 2>/dev/null || :; done; sleep 2; for p in "$pid" "$apid" "$wpid"; do [ -z "$p" ] || kill -KILL "$p" 2>/dev/null || :; done; }
+abort(){ say "FAIL: $*"; stopchildren; sync; exit 1; }
+trap 'say INTERRUPTED; stopchildren; sync; exit 130' INT TERM
+append(){ cat "$1" | tee -a "$log"; }
+# A timeout based on guest ticks cannot recover a totally stalled kernel.
+guarded(){ local limit="$1" t=0 rc; shift; "$@" > "$out" 2>&1 & pid=$!; say "Child PID $pid; timeout $limit guest seconds";
+ while kill -0 "$pid" 2>/dev/null; do
+  if [ "$t" -ge "$limit" ]; then say 'TIMEOUT'; kill -TERM "$pid" 2>/dev/null; sleep 2; kill -KILL "$pid" 2>/dev/null || :; return 124; fi
+  sleep 1; t=$((t+1))
+ done
+ wait "$pid"; rc=$?; pid=''; return "$rc"
+}
+step(){ local limit="$1" title="$2" rc; shift 2; : > "$out"; say "=== BEGIN: $title ==="; date | tee -a "$log"; sync;
+ { time guarded "$limit" "$@"; } 2>/var/tmp/covox-time.log; rc=$?
+ append /var/tmp/covox-time.log; append "$out"; say "=== END: $title; exit=$rc ==="; sync; [ "$rc" = 0 ] || abort "$title (exit=$rc)";
+}
+account(){ local count="$1" f="$2"; grep -q "^Bytes submitted: $count$" "$f" && grep -q "^Samples played: $count; underrun samples: 0$" "$f" || abort 'PCM count/underrun mismatch'; say 'PASS: sample accounting'; }
+pcm(){ local count="$1"; shift; step "$@"; account "$count" "$out"; }
+get(){ awk -v k="$1:" '$1==k {print $2}' /proc/meminfo; }
+audit(){ step 15 "$1" cat /proc/swapcheck; grep -q '^SwapAudit: PASS$' "$out" || abort 'swap audit'; }
+# Workload and playback launched as direct children; stop both on errors.
+# Periodic counter samples are only taken while both processes still exist.
+parallel(){ local name="$1" rate="$2" seconds="$3" limit="$4" work="$5"; shift 5
+ local file="c7c-long-$rate.raw"; [ "$seconds" != 24 ] || file="c7-bench-$rate.raw"
+ local t=0 arc=999 wrc=999 both=0 out0 in0 err0 po pi lastpo lastpi active_out=0 active_in=0 prevout previn
+ : > "$ao"; : > "$wo"; say "=== BEGIN: $name ==="; date | tee -a "$log"; sync
+ out0=$(get SwapPagesOut); in0=$(get SwapPagesIn); err0=$(get SwapIOErrors)
+ prevout=$out0; previn=$in0
+ covoxplay -p "$rate" "$file" > "$ao" 2>&1 & apid=$!
+ sleep 2; kill -0 "$apid" 2>/dev/null || abort 'audio exited before concurrent workload'
+ "$work" "$@" > "$wo" 2>&1 & wpid=$!
+ say "Audio PID $apid; workload PID $wpid; expected audio $seconds nominal seconds"
+ while [ -n "$apid" ] || [ -n "$wpid" ]; do
+  if [ -n "$apid" ] && ! kill -0 "$apid" 2>/dev/null; then wait "$apid"; arc=$?; apid=''; say "Audio exit=$arc at poll $t"; [ "$arc" = 0 ] || { append "$ao"; abort 'concurrent audio exit'; }; fi
+  if [ -n "$wpid" ] && ! kill -0 "$wpid" 2>/dev/null; then wait "$wpid"; wrc=$?; wpid=''; say "Workload exit=$wrc at poll $t"; [ "$wrc" = 0 ] || { append "$wo"; abort 'concurrent workload exit'; }; fi
+  if [ -n "$apid" ] && [ -n "$wpid" ]; then
+   both=$((both+1))
+   if [ "$work" = swappressure ] && [ $((t%3)) = 0 ]; then
+    po=$(get SwapPagesOut); pi=$(get SwapPagesIn)
+    if kill -0 "$apid" 2>/dev/null && kill -0 "$wpid" 2>/dev/null; then
+     say "Overlap poll=$t page-outs=$po page-ins=$pi"
+     # The first overlap poll is a baseline, excluding prior unrelated activity.
+     if [ "$both" -gt 1 ]; then active_out=$((active_out+po-prevout)); active_in=$((active_in+pi-previn)); fi
+     prevout=$po; previn=$pi
+    fi
+   fi
+  fi
+  if [ -z "$apid" ] && [ -z "$wpid" ]; then break; fi
+  [ "$t" -lt "$limit" ] || { append "$ao"; append "$wo"; abort 'parallel timeout'; }
+  sleep 1; t=$((t+1))
+ done
+ append "$ao"; append "$wo"; account "$((rate*seconds))" "$ao"
+ [ "$both" -gt 1 ] || abort 'no meaningful overlap observed'
+ say "Observed concurrent polls=$both; both children exited successfully"
+ if [ "$work" = swappressure ]; then
+  lastpo=$(get SwapPagesOut); lastpi=$(get SwapPagesIn)
+  say "Total page-outs delta=$((lastpo-out0)); page-ins delta=$((lastpi-in0))"
+  say "Observed within overlapping polls: page-outs delta=$active_out; page-ins delta=$active_in"
+  [ "$(get SwapIOErrors)" = "$err0" ] || abort 'swap I/O error'
+  grep -q '^PASS: basic paging, every byte verified.' "$wo" || abort 'swap data verification'
+  [ "$active_out" -gt 0 ] && [ "$active_in" -gt 0 ] || abort 'no proven page-out AND page-in during overlap'
+ fi
+ if [ "$work" = midiplay ]; then grep -q '^PASS: playback complete' "$wo" || abort 'MIDI playback'; fi
+ if [ "$work" = covoxbench-short ]; then grep -q 'checksum: 0x569f2e89' "$wo" || abort 'integer checksum'; fi
+ say "=== END: $name ==="; sync
+}
+fullsong(){ local rate=$1 count=$2; shift 2; pcm "$count" 900 "Full private WAV at $rate Hz" covoxplay "$@" -w goa44k.wav; }
+# Count full WAV via a small precomputed local metadata file (installer validates format).
+runfull(){ [ -r c7c-full-frames ] && [ -r goa44k.wav ] || abort 'full private WAV not installed in supported format'
+ local frames; read -r frames < c7c-full-frames; case "$frames" in ''|*[!0-9]*) abort 'invalid frame count';; esac
+ fullsong 8192 "$((frames/44100*8192 + frames%44100*8192/44100))"; fullsong 22050 "$((frames/44100*22050 + frames%44100*22050/44100))" -r 22050
+}
+say '=== C7C regression on C7E kernel ==='; uname -a | tee -a "$log"
+if [ "$mode" = --capture ]; then
+ # Run no other sound producers; use independent host capture for this sequence.
+ for spec in 'rtc8192 8192' 'pit8192 8192' 'pit11025 11025' 'pit16000 16000' 'pit22050 22050'; do
+  set -- $spec; name=$1; rate=$2; opts=(); [ "$name" = rtc8192 ] || opts=(-p)
+  pcm "$((rate*8))" 25 "Capture $name" covoxplay "${opts[@]}" "$rate" "c7c-clock-$name.raw"; sleep 1
+ done
+elif [ "$mode" = --full-song-only ]; then
+ runfull
+else
+ audit 'Initial swap audit'; step 180 'General kernel regression' kerneltest; grep -q '^=== Finished: 0 failures ===$' "$out" || abort 'kernel regression summary'
+ pcm 16384 20 'RTC lifecycle' covoxtest 8192
+ step 15 'RTC starvation recovery' covoxrecover; grep -q '^PASS: watchdog' "$out" || abort 'RTC watchdog'
+ step 15 'PIT starvation recovery' covoxrecover -p; grep -q '^PASS: watchdog' "$out" || abort 'PIT watchdog'
+ step 40 'Idle integer benchmark' covoxbench-short
+ grep -q 'checksum: 0x569f2e89' "$out" || abort 'idle checksum'
+ music=c7c-endurance.wav; [ ! -r c7c-music.wav ] || music=c7c-music.wav
+ pcm 245760 75 '30-second WAV RTC 8192' covoxplay -w "$music"
+ pcm 661500 75 '30-second WAV PIT 22050' covoxplay -r 22050 -w "$music"
+ parallel 'PIT 22050 + integer workload' 22050 24 90 covoxbench-short
+ parallel 'PIT 22050 + OPL3 MIDI' 22050 24 90 midiplay /usr/share/midi/c7c-duplex.mid
+ parallel 'PIT 8192 + 16 MiB swap pressure' 8192 90 240 swappressure 16 basic
+ audit 'Swap audit after concurrent pressure'
+ pcm 49152 25 'Post-pressure PCM recovery' covoxplay -p 8192 c7-ref-8192.raw
+ [ "$mode" != --full-song ] || runfull
+ audit 'Final swap audit'
+fi
+say '=== C7E REGRESSION TEST FINISHED: 0 failures ==='; sync

@@ -395,6 +395,11 @@ void irq_keyboard(int num, struct sigcontext *sc)
 			return;
 	}
 
+	/* Ctrl+Alt+G (F11 alias) snapshots; H (F12 alias) aborts Covox. */
+	if(ctrl && alt && !extkey && (scode == 0x22 || scode == 0x23 || scode == 0x57 || scode == 0x58)) {
+		c7_emergency(sc->eip, sc->cs, sc->eflags, scode == 0x23 || scode == 0x58);
+		return;
+	}
 	if(ctrl && alt && key == DEL) {
 		if(ctrl_alt_del) {
 			reboot();

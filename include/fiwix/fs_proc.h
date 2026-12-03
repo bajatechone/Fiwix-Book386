@@ -64,6 +64,7 @@ int data_proc_loadavg(char *, __pid_t);
 int data_proc_locks(char *, __pid_t);
 int data_proc_meminfo(char *, __pid_t);
 int data_proc_swapcheck(char *, __pid_t);
+int data_proc_c7diag(char *, __pid_t);
 int data_proc_mounts(char *, __pid_t);
 int data_proc_partitions(char *, __pid_t);
 int data_proc_pci(char *, __pid_t);

@@ -183,6 +183,14 @@ void _start(void){
  check(((unsigned int *)(unsigned long)P2V(tbl[63]&PAGE_MASK))[1023]==1,59);
  /* Force low memory, then ensure a locked, shared and faulting page survive. */
  page_table[tbl[2]>>12].flags=PAGE_LOCKED;page_table[tbl[3]>>12].count=2;
+ /* A clean cache hit must leave anonymous PTEs intact and avoid writes. */
+ for(i=0;i<2;i++)clean_cache_frames[clean_cache_count++]=kmalloc(4096);
+ kstat.min_free_pages=kstat.free_pages-SWAP_MARGIN;
+ check(kstat.free_pages==swap_low(),70);
+ before=swap_outs;perf_swap_reclaim(v.start+4*4096,v.start,v.start+4096);
+ check(swap_outs==before && !clean_cache_count && perf_swap_cache_frames()==2 &&
+       perf_swap_cache_avoided()==1 && perf_swap_reclaims()==0,71);
+ kstat.min_free_pages=172;
  while(kstat.free_pages>172)check(kmalloc(4096)!=0,18);
  before=swap_outs;perf_swap_reclaim(v.start+4*4096,v.start,v.start+4096);
  check(swap_outs>before&&swap_outs-before<=32&&swap_used==swap_outs-before,19);

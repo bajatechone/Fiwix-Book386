@@ -15,5 +15,7 @@
 #define SYSRQ_UNDEF	0x80000000	/* Undefined operation */
 
 void sysrq(int);
+int c7_diag(char *);
+void c7_emergency(unsigned int, unsigned int, unsigned int, int);
 
 #endif /* _FIWIX_SYSRQ_H */

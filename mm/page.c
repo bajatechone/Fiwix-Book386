@@ -134,8 +134,8 @@ void page_lock(struct page *pg)
 	for(;;) {
 		SAVE_FLAGS(flags); CLI();
 		if(pg->flags & PAGE_LOCKED) {
-			RESTORE_FLAGS(flags);
 			sleep(pg, PROC_UNINTERRUPTIBLE);
+			RESTORE_FLAGS(flags);
 		} else {
 			break;
 		}
@@ -369,6 +369,7 @@ int bread_page(struct page *pg, struct inode *i, __off_t offset, char prot, char
 			break;
 		}
 		if((block = bmap(i, offset + size_read, FOR_READING)) < 0) {
+			kfree((unsigned int)br);
 			retval = 1;
 			break;
 		}
@@ -390,9 +391,7 @@ int bread_page(struct page *pg, struct inode *i, __off_t offset, char prot, char
 	}
 
 	if(retval) {
-		remove_from_hash(pg);
-		pg->inode = pg->offset = pg->dev = 0;
-		goto end;
+		retval = -EIO;
 	} else {
 		retval = gbread(d, &brh);
 	}
@@ -417,7 +416,7 @@ int bread_page(struct page *pg, struct inode *i, __off_t offset, char prot, char
 			}
 			size_read += br->size;
 		}
-		if(br->block) {
+		if(br->buffer) {
 			brelse(br->buffer);
 		}
 		tmp = br->next_group;
@@ -425,7 +424,10 @@ int bread_page(struct page *pg, struct inode *i, __off_t offset, char prot, char
 		br = tmp;
 	}
 
-end:
+if(retval) {
+		remove_from_hash(pg);
+		pg->inode = pg->offset = pg->dev = 0;
+	}
 	page_unlock(pg);
 	return retval;
 }
@@ -475,8 +477,8 @@ int file_read(struct inode *i, struct fd *f, char *buffer, __size_t count)
 		total_read += bytes;
 		count -= bytes;
 		f->offset += bytes;
-		kfree(addr);
 		page_unlock(pg);
+		kfree(addr);
 	}
 
 	inode_unlock(i);

@@ -53,6 +53,7 @@ void invalidate_buffers(__dev_t);
 int reclaim_buffers(void);
 unsigned int perf_clean_buffer_pages(void);
 void perf_reclaim_clean_buffers(unsigned int);
+unsigned int perf_cache_reuse_preferred(void);
 void perf_buffer_slab_stats(unsigned int *, unsigned int *);
 int kbdflushd(void);
 void buffer_init(void);

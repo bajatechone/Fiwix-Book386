@@ -1,0 +1,79 @@
+#!/bin/bash
+# C7B: stop at the first genuine failure; preserve stage and per-block output.
+set -o pipefail
+mode=${1:-}; case "$mode" in ''|--stress) ;; *) echo 'Usage: covoxautotest [--stress]'; exit 2;; esac
+[ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7c ] || { echo 'Wrong build'; exit 2; }
+[ "$(id -u)" = 0 ] || { echo 'Run as root'; exit 2; }
+cd /usr/share/audio || exit 2
+log=/var/tmp/covox-recovery.log; out=/var/tmp/covox-stage.log; : > "$log" || exit 2
+pid=''
+say(){ echo "$*" | tee -a "$log"; }
+abort(){ say "FAIL: $*"; sync; exit 1; }
+trap 'if [ -n "$pid" ]; then kill -TERM "$pid" 2>/dev/null; fi; say INTERRUPTED; sync; exit 130' INT TERM
+# Poll a direct child (not a pipeline). If TERM cannot be delivered, KILL is
+# attempted; do not wait forever on an uninterruptible child. The timeout is
+# guest time, so this does not guarantee recovery if the entire kernel stalls.
+guarded(){ local limit="$1" t=0 rc; shift; "$@" > "$out" 2>&1 & pid=$!; say "Child PID $pid; timeout $limit guest seconds";
+ while kill -0 "$pid" 2>/dev/null; do
+  if [ "$t" -ge "$limit" ]; then
+   say "TIMEOUT at $t guest seconds; sending TERM"; kill -TERM "$pid" 2>/dev/null; sleep 2
+   if kill -0 "$pid" 2>/dev/null; then say 'TERM did not finish; sending KILL'; kill -KILL "$pid" 2>/dev/null; sleep 2; fi
+   if kill -0 "$pid" 2>/dev/null; then say 'Child still present; aborting suite without blocking wait'; pid=''; return 124; fi
+   wait "$pid" 2>/dev/null; pid=''; return 124
+  fi
+  sleep 1; t=$((t+1))
+ done
+ wait "$pid"; rc=$?; pid=''; return "$rc"
+}
+# Use redirection rather than a pipeline for guarded so the top-level trap
+# retains the live child PID. Capture Bash time separately after the stage.
+step(){ local limit="$1" title="$2" rc; shift 2; : > "$out"; say "=== BEGIN: $title ==="; date | tee -a "$log"; sync;
+ { time guarded "$limit" "$@"; } 2>/var/tmp/covox-time.log; rc=$?
+ cat /var/tmp/covox-time.log | tee -a "$log"; cat "$out" | tee -a "$log";
+ say "=== END: $title; exit=$rc ==="; sync; [ "$rc" = 0 ] || abort "$title (exit=$rc)";
+}
+account(){ local count="$1"; grep -q "^Bytes submitted: $count$" "$out" && grep -q "^Samples played: $count; underrun samples: 0$" "$out" || abort 'PCM count/underrun mismatch';
+ # Recovered positive short writes are not a failure when counts match.
+ say 'PASS: sample accounting'; }
+pcm(){ local count="$1"; shift; step "$@"; account "$count"; }
+decode(){ local count="$1" title="$2"; shift 2; step 40 "$title" covoxplay -b "$@"; grep -q "output frames: $count$" "$out" && grep -q '^Decoded checksum (sum of bytes): ' "$out" || abort 'Decode accounting'; }
+say '=== C7C inherited C7B recovery and audio validation ==='; uname -a | tee -a "$log";
+step 15 'Initial swap audit' cat /proc/swapcheck; grep -q '^SwapAudit: PASS$' "$out" || abort 'initial swap audit';
+# Do not let an audio hang hide the general regression results.
+step 180 'General kernel regression BEFORE audio' kerneltest; grep -q '^=== Finished: 0 failures ===$' "$out" || abort 'kernel regression summary';
+pcm 16384 20 'RTC 8192 lifecycle' covoxtest 8192
+pcm 49152 20 'PIT 8192 raw' covoxplay -p 8192 c7-ref-8192.raw
+step 15 'RTC independent starvation watchdog' covoxrecover; grep -q '^PASS: watchdog' "$out" || abort 'RTC watchdog';
+step 15 'PIT independent starvation watchdog' covoxrecover -p; grep -q '^PASS: watchdog' "$out" || abort 'PIT watchdog';
+# Verify TERM while the producer is active, then immediately reopen.
+: > "$out"; say '=== BEGIN: cancel active PIT playback ==='; sync
+covoxplay -p 8192 c7-bench-8192.raw > "$out" 2>&1 & pid=$!; sleep 3
+kill -0 "$pid" 2>/dev/null || abort 'player already exited before TERM'; kill -TERM "$pid" || abort 'TERM send';
+for n in 1 2 3 4 5; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null; pid=''; abort 'TERM did not release player'; fi
+wait "$pid"; rc=$?; pid=''; cat "$out" | tee -a "$log"; say "Cancelled player exit=$rc"; [ "$rc" != 0 ] || abort 'unexpected successful exit';
+ say '=== END: cancellation ==='; sync
+pcm 16384 20 'RTC reopen after TERM' covoxtest 8192
+pcm 49152 20 'PIT reopen after TERM' covoxplay -p 8192 c7-ref-8192.raw
+decode 49152 'Synthetic 44.1k decode only to 8192' -w c7-reference.wav
+decode 132300 'Synthetic 44.1k decode only to 22050' -r 22050 -w c7-reference.wav
+pcm 49152 25 'Synthetic WAV to RTC 8192' covoxplay -w c7-reference.wav
+pcm 49152 25 'Synthetic WAV to PIT 8192' covoxplay -p -w c7-reference.wav
+# Exact stage which froze on C7A: first isolate disk/decoder without DAC,
+# then try host-converted raw, then original live WAV. -t logs per-block steps.
+if [ -r c7-music.wav ]; then
+ decode 49152 'Private music decode only (no DAC)' -t -w c7-music.wav
+ if [ -r c7-music-8192.raw ]; then pcm 49152 25 'Private music preconverted RTC 8192' covoxplay 8192 c7-music-8192.raw; fi
+ pcm 49152 30 'Private music LIVE RTC 8192 (C7A failure reproduction)' covoxplay -t -w c7-music.wav
+ pcm 49152 30 'Private music LIVE PIT 8192' covoxplay -p -w c7-music.wav
+fi
+pcm 132300 25 'Synthetic raw PIT 22050' covoxplay -p 22050 c7-ref-22050.raw
+pcm 132300 30 'Synthetic WAV to PIT 22050' covoxplay -r 22050 -w c7-reference.wav
+pcm 49152 30 'Synthetic WAV RTC 8192 volume/dither' covoxplay -d -v 50 -w c7-reference.wav
+if [ "$mode" = --stress ]; then
+ step 45 'Idle integer workload' covoxbench-short
+ # use C6 benchmark unchanged for controlled comparison; high-rate modes excluded
+ step 180 'Second full kernel regression after audio' kerneltest; grep -q '^=== Finished: 0 failures ===$' "$out" || abort 'post-audio kernel regression';
+fi
+step 15 'Final swap audit' cat /proc/swapcheck; grep -q '^SwapAudit: PASS$' "$out" || abort 'final swap audit';
+say '=== AUTOMATED TEST FINISHED: 0 failures ==='; sync

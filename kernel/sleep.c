@@ -210,8 +210,8 @@ void lock_resource(struct resource *resource)
 		SAVE_FLAGS(flags); CLI();
 		if(resource->locked) {
 			resource->wanted = 1;
-			RESTORE_FLAGS(flags);
 			sleep(resource, PROC_UNINTERRUPTIBLE);
+			RESTORE_FLAGS(flags);
 		} else {
 			break;
 		}
@@ -232,8 +232,8 @@ int lock_resource_timeout(struct resource *resource, unsigned int timeout)
 		if(resource->locked) {
 			if(current->timeout > 0) {
 				resource->wanted = 1;
-				RESTORE_FLAGS(flags);
 				signum = sleep(resource, PROC_INTERRUPTIBLE);
+				RESTORE_FLAGS(flags);
 				if(signum) {
 					resource->wanted = 0;
 					wakeup(resource);

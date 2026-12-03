@@ -14,9 +14,9 @@ system.** This repository currently contains a modified kernel, hardware
 drivers, build tools, regression tests, and selected user-space utilities
 for use with an existing FiwixOS installation. It integrates the V047
 performance preview (v0.4.0-pre7), RTL8019AS driver v0.2.0, x87 emulation
-v0.8.0, OPL3 audio milestones A1–A4, and native Covox PCM milestones C1–C6.
-C5 is the last fully guest-regression-tested audio kernel; C6 is the current
-experimental performance build. Development and
+v0.8.0, OPL3 audio milestones A1–A4, and native Covox PCM milestones C1–C7E.
+C7E is the current guest-regression-tested development baseline, including
+cache-first reclamation and full 8 kHz playback endurance. Development and
 validation have primarily taken place in 86Box; full compatibility with
 physical Book386 hardware has not yet been established.
 
@@ -30,7 +30,7 @@ Ethernet, and an optional 387SX math coprocessor.
 The [manufacturer's audio board documentation](https://www.8086cpu.com/lm6/112.html)
 describes the OPL3 interface at I/O port `0x388` and the Covox DAC at
 `0x278`. The Covox interface is not a Sound Blaster DSP and requires
-CPU-timed sample output. C6 provides native PCM and WAV playback without
+CPU-timed sample output. C7E provides native PCM and resampled WAV playback without
 requiring a math coprocessor. See [current audio status](tools/book386/audio/AUDIO-STATUS.md).
 
 [Official Book386 product information, specifications and schematics](https://8086cpu.com/lm4/109.html)
@@ -63,9 +63,9 @@ through commit `134618aa06038c1c23cc7335d59a2ebdbed8dc8c`. See the
 | Floating point | A Berkeley SoftFloat-backed x87 fallback when the machine has no FPU. It covers 80-bit arithmetic, rounding and exception handling, environment save and restore, signal-state snapshots, and selected transcendental operations. A detected hardware coprocessor uses the native path. Native hardware FPU context switching and exception handling still need verification/implementation. The experimental x87-to-integer bridge is disabled by default. |
 | RAM and process overhead | Faster copy and fill routines, compact physical-page records, reclaimable buffer descriptor slabs, allocator and page-cache changes, and tighter boot memory reporting. Per-process descriptor and signal data are allocated as needed. A single hardware TSS replaces per-process TSS entries, with I/O permission maps allocated on demand. The default limits are 64 process slots, 256 descriptors per process, and 1,024 system-wide open-file entries. |
 | Serial console | Keeps queued output in order with bounded transmit waits, and includes console regression tests. |
-| Experimental swap | Demand paging for anonymous memory to a marked IDE scratch partition, with swap-slot reference tracking across fork, copy-on-write, exit, and unmap. Zero-page discard and cross-process eviction at safe points reduce pressure. `/proc/swapcheck` audits live PTEs and slot ownership. `swapoff` recovers clean buffers when it needs headroom, revalidates mappings around disk I/O, and keeps swap enabled if the remaining pages cannot fit. |
+| Experimental swap | Demand paging for anonymous memory to a marked IDE scratch partition, with swap-slot reference tracking across fork, copy-on-write, exit, and unmap. Zero-page discard and cross-process eviction at safe points reduce pressure. `/proc/swapcheck` audits live PTEs and slot ownership. C7E prioritizes clean-buffer reclamation before anonymous eviction and prefers buffer reuse above a soft 50% RAM budget. `swapoff` recovers clean buffers when it needs headroom, revalidates mappings around disk I/O, and keeps swap enabled if the remaining pages cannot fit. |
 | OPL3 FM audio | Native YMF262 register driver at `0x388–0x38b`, optional hardware detection, root-only exclusive `/dev/opl3` access, register validation and automatic mute on close. User-space MIDI playback with a full 128-program FM bank, 47 percussion mappings, and dynamic two-/four-operator voice allocation. |
-| Covox digital audio (C1–C6) | Native `/dev/covox` at `0x278`, 16 KiB queue, optimized i386 IRQ8 and optional IRQ0 paths, bounded refill waits, PCM WAV conversion and automated validation. Output is 8-bit mono; 32/44.1 kHz modes are experimental and not recommended for normal use. |
+| Covox digital audio (C1–C7E) | Native `/dev/covox` at `0x278`, 16 KiB queue, optimized i386 IRQ8 and optional IRQ0 paths, bounded refill waits, integer WAV resampling, watchdog recovery and automated validation. Output is 8-bit mono; 32/44.1 kHz modes are experimental and not recommended for normal use. |
 
 ## Build the kernel
 
@@ -180,7 +180,7 @@ midiplay --check /usr/share/midi/gm-audition.mid
 and regression details. User-supplied MIDI songs are not redistributed here;
 you can copy your own MIDI files into the guest.
 
-## Covox digital audio (C1–C6)
+## Covox digital audio (C1–C7E)
 
 Configure 86Box with the LPT DAC / Covox Speech Thing at port `0x278`.
 On the real Book386, enable the onboard Covox according to the hardware manual.
@@ -193,7 +193,7 @@ chmod 600 /dev/covox
 covoxtest 8192
 covoxplay 8192 song.raw
 covoxplay -p 22050 song22k.raw
-covoxplay -p -w song22k.wav
+covoxplay -p -r 22050 -w song22k.wav
 ```
 
 RTC mode (the current default) supports 2048, 4096 and 8192 Hz; `-p` selects
@@ -202,7 +202,10 @@ The recommended conservative rate is 8192 Hz. PIT 22050 Hz is a promising
 higher-quality mode. 11025/16000 Hz have reported distortion; 32000 Hz appeared
 to stall under load and 44100 Hz manual playback was severely distorted.
 The WAV player downmixes integer 8/16-bit mono/stereo input to unsigned 8-bit
-mono at the input sample rate; it does not yet resample. No FPU is required.
+mono with integer resampling. Default WAV output is 8192 Hz; `-r RATE`
+selects a rate, `-n` uses the source rate, `-d` enables dither, `-v` sets
+volume, and `-x` explicitly enables experimental rates above 22050 Hz.
+No FPU is required.
 
 For a local raw recording, convert on a Linux host:
 
@@ -215,7 +218,7 @@ See [audio development status and roadmap](tools/book386/audio/AUDIO-STATUS.md),
 [driver notes](tools/book386/audio/COVOX.md), and the
 [C6 benchmark scripts](tools/book386/audio/covox-validation/README.md).
 Private music is not redistributed. Do not run experimental high rates on
-an irreplaceable disk image; retain a validated C5 fallback.
+an irreplaceable disk image; retain a validated C7E fallback.
 
 ## Validation status
 
@@ -233,8 +236,8 @@ configuration in 86Box. Times are from that run.
 The swap runs reported no slot mismatches or swap I/O errors. The V047 guest
 kernel suite reported zero failures, including the x87 tests and a read-only
 ext2 fixture check. The source fork has its own clean build and host checks.
-A guest boot of that rebuilt kernel and validation on physical Book386
-hardware are pending.
+The C7E development kernel has booted and passed guest regressions in
+86Box; validation on physical Book386 hardware is pending.
 
 Open work includes networking under swap pressure, deliberate RAM and swap
 exhaustion recovery, and comparison with a physical 80387. The x87 host mock
@@ -252,8 +255,16 @@ appeared to freeze and was interrupted. C6's final guest kerneltest and
 44.1 kHz automated tests were not reached. Guest clocks and sample counters
 alone cannot establish real-time accuracy or audible quality.
 
-Next: C7 audio fidelity, interrupt latency, reliable cancellation, fixed-point
-resampling, conservative profiles, short benchmarks and local media import;
+C7E adds cache-first memory reclamation, a soft 50% buffer-cache budget,
+watchdog recovery, emergency diagnostics and fixed-point WAV resampling.
+All seven C7E guest test phases passed; normal full-file read and decode
+required no swap, real 16 MiB pressure exercised paging without integrity
+errors, and all three full 8192 Hz playback runs delivered every sample.
+RTC playback timing remains inaccurate under load; PIT guest timing is not
+independent wall-clock evidence. See [C7E results](tools/book386/audio/C7E-RESULTS.md)
+and [C7E test instructions](tools/book386/audio/c7-validation/README.md).
+
+Next: C7F independent audio timing, interrupt latency and higher-rate endurance;
 C8 OSS compatibility; C9 fixed-point MP3 feasibility; C10 tracker playback;
 C11 software wavetable synthesis; C12 integrated audio and hardware validation.
 The broader goal remains a complete installable lightweight Unix-like system.

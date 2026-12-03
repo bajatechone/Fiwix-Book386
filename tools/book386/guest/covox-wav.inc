@@ -12,7 +12,7 @@ static int wav_header(int fd,struct wav_info *w){unsigned char b[16];unsigned le
  while(left>=8){if(wav_exact(fd,b,8))return -1;left-=8;n=wav_u32(b+4);if(n>left)return -1;padded=n+(n&1);if(padded>left)return -1;
   if(wav_tag(b,"fmt ")){if(format||n<16||wav_exact(fd,b,16)||wav_u16(b)!=1)return -1;
    w->channels=wav_u16(b+2);w->rate=wav_u32(b+4);w->bits=wav_u16(b+14);
-   if((w->channels!=1&&w->channels!=2)||(w->bits!=8&&w->bits!=16)||!w->rate||w->rate>44100)return -1;
+   if((w->channels!=1&&w->channels!=2)||(w->bits!=8&&w->bits!=16)||!w->rate||w->rate>48000)return -1;
    w->frame=w->channels*(w->bits/8);if(wav_u16(b+12)!=w->frame||wav_u32(b+8)!=w->rate*w->frame)return -1;
    if(wav_skip(fd,padded-16))return -1;format=1;
   }else if(wav_tag(b,"data")){if(!format||!n||n%w->frame)return -1;w->remaining=n;return 0;}

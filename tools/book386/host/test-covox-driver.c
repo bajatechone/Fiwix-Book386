@@ -5,7 +5,10 @@
 #include <stddef.h>
 #include <fcntl.h>
 #include <string.h>
-#define COVOX_COPY memcpy
+static int emergency_copy;
+void covox_emergency_stop(void);
+static void mock_copy(void *dest, const void *src, size_t n) { memcpy(dest,src,n); if(emergency_copy) { emergency_copy=0; covox_emergency_stop(); } }
+#define COVOX_COPY mock_copy
 #define HZ 100
 #define OSCIL 1193182
 #define PROC_INTERRUPTIBLE 1
@@ -134,6 +137,37 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  assert(covox_write(&i,&f,(const char *)b,3)==3);
  assert(!covox_ioctl(&i,&f,COVOX_START,0));tick(0x40);assert(dac==0&&pcm.tail==2);
  assert(!covox_close(&i,&f));
+ /* C7B independent logical-tick watchdog: no waiter is present. */
+ assert(!covox_open(&i,&f));assert(covox_write(&i,&f,(const char *)b,3)==3);
+ kstat.ticks=100;assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ kstat.ticks=299;covox_timer_tick();assert(pcm.running&&!stream_fault);
+ kstat.ticks=300;covox_timer_tick();assert(!pcm.running&&!unmasked&&dac==128);
+ assert(covox_ioctl(&i,&f,COVOX_FAULT,0)==COVOX_FAULT_CLOCK);
+ assert(covox_write(&i,&f,(const char *)b,3)==-EIO);
+ assert(covox_ioctl(&i,&f,COVOX_START,0)==-EIO);
+ assert(covox_ioctl(&i,&f,COVOX_WAIT,0)==-EIO);
+ assert(!covox_close(&i,&f));
+ assert(!covox_open(&i,&f)&&!stream_fault);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ tick(0x40);tick(0x40);tick(0x40);kstat.ticks=301;covox_timer_tick();
+ kstat.ticks=500;covox_timer_tick();assert(pcm.running);
+ kstat.ticks=501;covox_timer_tick();assert(!pcm.running&&stream_fault==COVOX_FAULT_STARVED);
+ assert(!covox_close(&i,&f));
+ assert(!covox_open(&i,&f)&&!stream_fault);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ assert(!covox_ioctl(&i,&f,COVOX_END,0));tick(0x40);tick(0x40);tick(0x40);
+ kstat.ticks=1000;covox_timer_tick();kstat.ticks=2000;covox_timer_tick();assert(pcm.running&&!stream_fault);
+ assert(!covox_close(&i,&f));
+ puts("PASS: independent clock/producer stall recovery, sticky fault, EOF and reopen");
  puts("PASS: bounded monotonic positions, discard/restart and scalar ioctl limit");
  puts("PASS: PIT configuration, RTC isolation, arm cancellation, tail restoration request, and option validation");
- puts("PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration");return 0;}
+ puts("PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration");/* Emergency during the unpublished producer copy must never republish data. */
+ assert(!covox_open(&i,&f));
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ emergency_copy=1;
+ assert(covox_write(&i,&f,(const char *)b,3)==-EIO);
+ assert(stream_fault==COVOX_FAULT_EMERGENCY&&!pcm.running&&!covox_used(&pcm)&&!writer_busy&&dac==128&&!unmasked);
+ assert(!covox_close(&i,&f));assert(!covox_open(&i,&g));assert(!stream_fault);assert(!covox_close(&i,&g));
+ puts("PASS: emergency abort during in-flight copy, sticky fault and reopen");
+ return 0;}

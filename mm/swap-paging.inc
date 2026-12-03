@@ -8,10 +8,15 @@ static unsigned int swap_cursor, swap_reclaim_calls, swap_reclaim_empty;
 static unsigned int swap_pending, swap_exit_purged;
 static unsigned int swap_remote_outs, swap_scan_pid, swap_last_fault, swap_reverse;
 static unsigned int swap_zero_pages;
+/* C7E: clean cache first at user-mode allocation safe points. */
+static unsigned int swap_cache_passes, swap_cache_frames, swap_cache_avoided;
+unsigned int perf_swap_cache_passes(void) { return swap_cache_passes; }
+unsigned int perf_swap_cache_frames(void) { return swap_cache_frames; }
+unsigned int perf_swap_cache_avoided(void) { return swap_cache_avoided; }
 unsigned int perf_swap_zero(void) { return swap_zero_pages; }
 unsigned int perf_swap_remote(void) { return swap_remote_outs; }
-/* Keep user-fault reclaim ahead of the filesystem allocator watermark.
- * The margin is not a reserved pool or limit; all pages remain allocatable. */
+/* Preserve allocator headroom. Reclaim clean cache to the high watermark
+ * before scanning anonymous mappings. No disk I/O in the cache pass. */
 #define SWAP_MARGIN 32U
 #define SWAP_BATCH 32U
 static unsigned int swap_low(void)
@@ -280,8 +285,19 @@ static int swap_scan(struct proc *owner,unsigned int fault,unsigned int ip,unsig
 }
 void perf_swap_reclaim(unsigned int fault,unsigned int ip,unsigned int sp)
 {
-    struct proc *p; unsigned int after=0,done=0,cursor,*pte; int r,reverse;
-    if(!swap_enabled || swap_transition || (unsigned int)kstat.free_pages>swap_low()) return;
+    struct proc *p; unsigned int after=0,done=0,cursor,*pte,before,target; int r,reverse;
+    if(swap_transition || (unsigned int)kstat.free_pages>swap_low()) return;
+    before=(unsigned int)kstat.free_pages;
+    target=swap_low()+SWAP_BATCH;
+    ++swap_cache_passes;
+    perf_reclaim_clean_buffers(target);
+    if((unsigned int)kstat.free_pages>before)
+        swap_cache_frames+=(unsigned int)kstat.free_pages-before;
+    if((unsigned int)kstat.free_pages>swap_low()) {
+        ++swap_cache_avoided;
+        return;
+    }
+    if(!swap_enabled) return;
     ++swap_reclaim_calls;
     fault&=PAGE_MASK; ip&=PAGE_MASK; sp&=PAGE_MASK;
     /* Prefer parked remote owners when the requester is under pressure.

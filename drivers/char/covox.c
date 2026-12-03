@@ -52,6 +52,8 @@ static void reset_trace(void)
 }
 static unsigned int fast_mode = 1, writer_busy, wait_space, wait_drain, start_ticks;
 static char space_event, drain_event;
+/* Checked at logical 100 Hz, never in the sample IRQ. */
+static unsigned int watchdog_tail, watchdog_tick, stream_fault;
 /* Assembly relies only on these verified offsets, not compiler layout guesses. */
 #define OFFSET_CHECK(field, off) typedef char covox_offset_##field[__builtin_offsetof(struct covox_stream, field) == (off) ? 1 : -1]
 OFFSET_CHECK(head, COVOX_HEAD);
@@ -81,6 +83,7 @@ static int start_pcm(void)
 {
 	int code;
 	if(pcm.running) return -EBUSY;
+	if(stream_fault) return -EIO;
 	/* C4 guest rebooted with generic IRQ8 plus tracing. Fail closed. */
 	if(covox_trace && !fast_mode) return -EINVAL;
 	if(!covox_used(&pcm)) return -EINVAL;
@@ -93,6 +96,7 @@ static int start_pcm(void)
   covox_pit_phase = covox_pit_irqs = 0;
   covox_pit_divisor = covox_pit_rate(rate);
   start_ticks = CURRENT_TICKS;
+  watchdog_tick = start_ticks; watchdog_tail = pcm.tail;
   covox_pit_state = COVOX_PIT_ARM;
   return 0;
  }
@@ -115,6 +119,7 @@ static int start_pcm(void)
     covox_late_limit = (OSCIL * 3U / 2) / rate;
     covox_short_limit = OSCIL / (2 * rate);
 	start_ticks = CURRENT_TICKS;
+  watchdog_tick = start_ticks; watchdog_tail = pcm.tail;
 	covox_fast_active = fast_mode;
 	cmos_write(CMOS_STATB, saved_b | CMOS_STATB_PIE);
 	enable_irq(RTC_IRQ);
@@ -141,6 +146,22 @@ static void stop_pcm(void)
 	if(wait_space) wakeup(&space_event);
 	if(wait_drain) wakeup(&drain_event);
 }
+void covox_emergency_stop(void)
+{
+	unsigned int flags;
+	SAVE_FLAGS(flags); CLI();
+	if(owner) { stream_fault = COVOX_FAULT_EMERGENCY; stop_pcm(); }
+	RESTORE_FLAGS(flags);
+}
+
+#ifdef __KERNEL__
+int covox_diag(char *b)
+{
+	return sprintk(b, "Covox owner=%x rate=%u pit=%u running=%u head=%u tail=%u under=%u fault=%u writer=%u wait=%u/%u\n",
+		(unsigned int)owner, rate, covox_pit_state, pcm.running, pcm.head, pcm.tail, pcm.underrun, stream_fault, writer_busy, wait_space, wait_drain);
+}
+#endif
+
 static int covox_open(struct inode *i, struct fd *f)
 {
 	unsigned int flags;
@@ -156,7 +177,7 @@ static int covox_open(struct inode *i, struct fd *f)
     pit_mode = 0;
     covox_trace = 0;
     reset_trace();
-	writer_busy = 0;
+	writer_busy = stream_fault = 0;
 	RESTORE_FLAGS(flags);
 	return 0;
 }
@@ -177,6 +198,7 @@ static int covox_write(struct inode *i, struct fd *f, const char *buffer, __size
 	if(count > COVOX_CHUNK) count = COVOX_CHUNK;
 	SAVE_FLAGS(flags); CLI();
 	if(owner != f) { RESTORE_FLAGS(flags); return -EBADF; }
+	if(stream_fault) { RESTORE_FLAGS(flags); return -EIO; }
 	if(pcm.eof) { RESTORE_FLAGS(flags); return -EINVAL; }
 	/* Keep scalar ioctl results nonnegative; reopen for streams above 2 GiB. */
 	if(count > 0x7fffffffU - pcm.head) { RESTORE_FLAGS(flags); return -EFBIG; }
@@ -193,6 +215,7 @@ static int covox_write(struct inode *i, struct fd *f, const char *buffer, __size
 	 * here; no other writer or destructive ioctl may alter the reservation. */
 	covox_copy(&pcm, head, (const unsigned char *)buffer, n);
 	SAVE_FLAGS(flags); CLI();
+	if(stream_fault) { writer_busy = 0; RESTORE_FLAGS(flags); return -EIO; }
 	covox_publish(&pcm, n);
 	writer_busy = 0;
 	RESTORE_FLAGS(flags);
@@ -203,8 +226,18 @@ static int covox_write(struct inode *i, struct fd *f, const char *buffer, __size
 void covox_timer_tick(void)
 {
 	unsigned int flags;
-	if(!wait_space && !wait_drain) return;
+	if(!pcm.running && !wait_space && !wait_drain) return;
 	SAVE_FLAGS(flags); CLI();
+	if(pcm.running) {
+		if(pcm.tail != watchdog_tail) {
+			watchdog_tail = pcm.tail;
+			watchdog_tick = CURRENT_TICKS;
+		} else if((!pcm.eof || covox_used(&pcm)) && !writer_busy &&
+		          CURRENT_TICKS - watchdog_tick >= 2U * HZ) {
+			stream_fault = covox_used(&pcm) ? COVOX_FAULT_CLOCK : COVOX_FAULT_STARVED;
+			stop_pcm();
+		}
+	}
 	if(wait_space && (!pcm.running || covox_used(&pcm) <= COVOX_WATERMARK)) wakeup(&space_event);
 	if(wait_drain && (!pcm.running || !covox_used(&pcm))) wakeup(&drain_event);
 	RESTORE_FLAGS(flags);
@@ -229,7 +262,7 @@ static int wait_pcm(struct fd *f, int drain)
 		if(pcm.tail == last) { if(++stalls >= 3) return -EIO; }
 		else { last = pcm.tail; stalls = 0; }
 	}
-	return -EINVAL;
+	return stream_fault ? -EIO : -EINVAL;
 }
 static int covox_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
 {
@@ -265,6 +298,7 @@ static int covox_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
 			case COVOX_ELAPSED: rc = CURRENT_TICKS - start_ticks; break;
 			case COVOX_IRQS: rc = pit_mode ? covox_pit_irqs : covox_interrupt.ticks; break;
             case COVOX_DIVISOR: rc = pit_mode ? covox_pit_rate(rate) : 0; break;
+            case COVOX_FAULT: rc = stream_fault; break;
             case COVOX_GAPS: rc = covox_gap_count; break;
             case COVOX_MIN_GAP: rc = covox_gap_count ? covox_min_gap : 0; break;
             case COVOX_MAX_GAP: rc = covox_max_gap; break;

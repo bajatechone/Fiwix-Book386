@@ -38,6 +38,11 @@
 /* Optional experimental IRQ0 sample clock. RTC remains the default. */
 #define COVOX_CLOCK 0x4314
 #define COVOX_DIVISOR 0x4315
+/* C7B: 0=normal, 1=sample clock stalled, 2=producer starved. */
+#define COVOX_FAULT 0x4316
+#define COVOX_FAULT_CLOCK 1
+#define COVOX_FAULT_STARVED 2
+#define COVOX_FAULT_EMERGENCY 3
 #define COVOX_PIT_IDLE 0
 #define COVOX_PIT_PLAY 1
 #define COVOX_PIT_TAIL 2
@@ -46,5 +51,7 @@
 extern unsigned int covox_pit_state, covox_pit_phase, covox_pit_divisor;
 void covox_init(void);
 void covox_timer_tick(void);
+void covox_emergency_stop(void);
+int covox_diag(char *);
 #endif
 #endif

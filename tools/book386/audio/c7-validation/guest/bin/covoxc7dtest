@@ -1,0 +1,59 @@
+#!/bin/bash
+# C7D: separate read-only and live audio experiments; run each from a fresh boot.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7e ] || { echo 'Need C7E as root'; exit 2; }
+mode=${1:---storage}; case "$mode" in --storage|--raw|--rtc|--pit|--pressure|--regression) ;; *) echo 'Usage: covoxautotest [--storage|--raw|--rtc|--pit|--pressure|--regression]'; exit 2;; esac
+cd /usr/share/audio || exit 2
+read -r bytes crc frames rawbytes rawcrc < c7d-manifest || exit 2
+for v in "$bytes" "$crc" "$frames" "$rawbytes" "$rawcrc"; do case "$v" in ''|*[!0-9]*) echo 'Invalid manifest'; exit 2;; esac; done
+log=/var/tmp/c7e-${mode#--}.log; stage=/var/tmp/c7e-${mode#--}-stage.log; heartbeat=/var/tmp/c7e-${mode#--}-heartbeat.log
+: > "$log"; : > "$heartbeat"; pid=''; worker=''
+say(){ echo "$*" | tee -a "$log"; }
+stop(){ [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || :; [ -z "$worker" ] || kill -TERM "$worker" 2>/dev/null || :; }
+trap 'say INTERRUPTED; stop; exit 130' INT TERM
+fail(){ say "FAIL: $*"; stop; exit 1; }
+snapshot(){ { date; cat /proc/c7diag; } | tee -a "$heartbeat"; }
+run(){ local limit="$1" title="$2" t=0 rc; shift 2; : > "$stage"; say "=== BEGIN: $title ==="; date | tee -a "$log"; snapshot || fail 'diagnostic snapshot'; sync
+ "$@" > "$stage" 2>&1 & pid=$!; say "Child PID $pid; limit $limit guest seconds"
+ while kill -0 "$pid" 2>/dev/null; do
+  if [ "$t" -ge "$limit" ]; then say 'TIMEOUT (guest clock only)'; stop; sleep 2; kill -KILL "$pid" 2>/dev/null || :; fail "$title timed out"; fi
+  snapshot || fail 'diagnostic snapshot'; echo "Heartbeat: $t guest polling seconds; child $pid" | tee -a "$log"
+  sleep 5; t=$((t+5))
+ done
+ wait "$pid"; rc=$?; pid=''; cat "$stage" | tee -a "$log"; snapshot; say "=== END: $title; exit=$rc ==="; [ "$rc" = 0 ] || fail "$title"; sync
+}
+checkread(){ grep -qx "READ total=$1" "$stage" && grep -qx "CRC32 decimal=$2" "$stage" || fail 'file length or CRC32 mismatch'; say 'PASS: host/guest file CRC32 and length'; }
+checkpcm(){ grep -qx "Bytes submitted: $1" "$stage" && grep -qx "Samples played: $1; underrun samples: 0" "$stage" || fail 'PCM accounting'; say 'PASS: PCM accounting'; }
+audit(){ cat /proc/swapcheck | tee -a "$log"; grep -q 'SwapAudit: PASS' "$log" || fail 'swap audit'; }
+count=$((frames/44100*8192+frames%44100*8192/44100)); limit=$((frames/44100*3+120))
+say "=== C7E isolated ${mode#--} validation ==="; uname -a | tee -a "$log"; say "WAV bytes=$bytes frames=$frames expected PCM samples=$count"
+case "$mode" in
+ --storage)
+  run 600 'Full WAV read only, no DAC' c7read goa44k.wav; checkread "$bytes" "$crc"
+  run "$limit" 'Full WAV decode only, no DAC' covoxplay -b -l -w goa44k.wav
+  grep -qx "WAV frames read: $frames; output frames: $count" "$stage" || fail 'decoded frame count'
+  say 'PASS: full decode frame accounting'
+  ;;
+ --raw)
+  run 180 'Full preconverted PCM read only' c7read c7d-full-8192.raw; checkread "$rawbytes" "$rawcrc"
+  run "$limit" 'Full preconverted PCM RTC 8192' covoxplay 8192 c7d-full-8192.raw; checkpcm "$rawbytes"
+  ;;
+ --rtc|--pit)
+  opts=(); [ "$mode" != --pit ] || opts=(-p)
+  run "$limit" "Full private WAV live $mode 8192" covoxplay "${opts[@]}" -l -w goa44k.wav; checkpcm "$count"
+  ;;
+ --pressure)
+  swappressure 16 basic > /var/tmp/c7e-pressure-work.log 2>&1 & worker=$!
+  run 600 'Full WAV read with concurrent 16 MiB pressure' c7read goa44k.wav; checkread "$bytes" "$crc"
+  t=0; while kill -0 "$worker" 2>/dev/null; do [ "$t" -lt 240 ] || fail 'pressure completion timeout'; snapshot; sleep 5; t=$((t+5)); done
+  wait "$worker" || fail 'pressure workload'; worker=''; cat /var/tmp/c7e-pressure-work.log | tee -a "$log"
+  grep -q 'PASS: basic paging, every byte verified.' /var/tmp/c7e-pressure-work.log || fail 'memory verification'
+  ;;
+ --regression)
+  run 180 'General kernel regression' kerneltest; grep -q '^=== Finished: 0 failures ===$' "$stage" || fail 'kerneltest summary'
+  run 20 'RTC watchdog' covoxrecover; grep -q 'PASS: watchdog' "$stage" || fail 'RTC watchdog'
+  run 20 'PIT watchdog' covoxrecover -p; grep -q 'PASS: watchdog' "$stage" || fail 'PIT watchdog'
+  run 25 'Short PCM' covoxplay -p 8192 c7-ref-8192.raw; checkpcm 49152
+  ;;
+esac
+snapshot; audit; say '=== C7E PHASE FINISHED: 0 failures ==='; sync

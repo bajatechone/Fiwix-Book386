@@ -1,7 +1,6 @@
 # Book386 audio development status — 2026-12-02
 
-**Work in progress.** C5 is the last fully guest-regression-tested PCM build;
-C6 is the current development source, not a stable release. Tests were run
+**Work in progress.** C7E is the current guest-regression-tested development baseline, not a stable release. See [C7E results](C7E-RESULTS.md) for the latest measurements. Tests were run
 in 86Box with a 40 MHz 386SX, 16 MiB RAM, no hardware FPU, ISA SB16/Nuked OPL3
 for FM, and a Covox LPT DAC at 0x278. Physical Book386 validation is pending.
 
@@ -61,16 +60,19 @@ results are not independent wall-clock measurements. An empty-queue underrun
 counter cannot detect missed hardware IRQs, jitter or emulator mixer artifacts.
 C6's final kerneltest was not reached after cancellation at 32 kHz.
 
+## C7A–C7E updates
+
+C7A–C7C add fixed-point WAV resampling, optional dither/volume, recovery watchdogs, optimized conversion and host audio analysis. C7D adds kernel synchronization fixes and diagnostics. C7E prevents excessive swap churn during ordinary file operations while retaining paging under genuine memory pressure. All seven guest phases passed, including three full 8192 Hz streams; live RTC was 13.7% longer than nominal by guest timing. PIT timing requires independent verification. See [C7E results](C7E-RESULTS.md) and [validation tools](c7-validation/README.md).
+
 ## Recommended use now
 
 Use RTC 8192 Hz as a conservative operating mode. PIT 22050 Hz is an optional
 higher-quality experimental mode. The other rates remain available; do not
-run 32/44.1 kHz unattended or on an irreplaceable disk image. C6 does not yet
-implement automatic fallback or resampling. Keep a C5 image for rollback.
+run 32/44.1 kHz unattended or on an irreplaceable disk image. C7E implements resampling and watchdog recovery, but no automatic clock fallback. Keep a C7E image for rollback.
 
 ## Roadmap (not implemented)
 
-- C7: investigate timing and audible quality at 11/16 kHz; compare identical
+- C7F (remaining C7 work): investigate timing and audible quality at 11/16 kHz; compare identical
   excerpts against known DOS Covox playback and the host, measure external
   clock drift, investigate 32 kHz starvation, reliable cancellation and timer
   restoration, lower-cost interrupt/IDE/swap paths, fixed-point resampling

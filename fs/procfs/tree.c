@@ -52,6 +52,7 @@ struct procfs_dir_entry procfs_array[][PROC_ARRAY_ENTRIES + 1] = {
 	{ 23,            REG,    1, 0, 6,  "uptime",     data_proc_uptime },
 	{ 24,            REG,    1, 0, 7,  "version",    data_proc_fullversion },
 	{ 25,            REGUSR, 1, 0, 9,  "swapcheck",  data_proc_swapcheck },
+	{ 26,            REGUSR, 1, 0, 6,  "c7diag",     data_proc_c7diag },
 	{ 0, 0, 0, 0, 0, NULL, NULL }
    },
    {	/* [lev 1] /PID/ */
