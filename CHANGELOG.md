@@ -2,6 +2,11 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C7I — experimental local build
+
+- Add opt-in expanded ATA select/read polling windows and reduced PIT PIC mask I/O, preserving C7H as the control.
+- Add matched live/warm-cache timing trials and installer executable verification. Host checks pass; guest validation pending. [Build changes](tools/book386/audio/C7I-CHANGES.md).
+
 ## C7H — functionally validated (86Box)
 
 - Extend restricted ATA read-data interrupt windows to optional PIT playback. Defer logical timer processing during the nested leaf IRQ path.

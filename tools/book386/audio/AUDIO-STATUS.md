@@ -13,4 +13,6 @@ Full-song 8192 and 22050 Hz playback and concurrent 16 MiB memory-pressure tests
 
 [C7G timing tools](c7g-validation/README.md) completed all seven guest and host trials on the unchanged C7F kernel. See [results](C7G-RESULTS.md). [C7H](C7H-RESULTS.md) passed the nine-mode timing suite, full-song 22050 Hz, CRC and swap pressure; independent timing targets remain unmet.
 
-Next: C7I latency optimization, C8 OSS PCM/mixer, C9 fixed-point MP3 feasibility, C10 trackers, C11 software wavetable, C12 integrated audio. Native 387SX, USB, other peripherals and an independently installable distribution are separate workstreams.
+[C7I](C7I-CHANGES.md) is an experimental local build with expanded ATA select/read polling windows and warm-cache diagnostic comparisons; host-tested, guest validation pending.
+
+Next: validate C7I, C8 OSS PCM/mixer, C9 fixed-point MP3 feasibility, C10 trackers, C11 software wavetable, C12 integrated audio. Native 387SX, USB, other peripherals and an independently installable distribution are separate workstreams.

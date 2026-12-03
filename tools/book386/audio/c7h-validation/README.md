@@ -1,6 +1,6 @@
 # C7H — experimental audio IRQ0 latency correction
 
-C7H changes the kernel. Keep your C7G/C7F boot image as rollback. The C7F kernel is the functionally validated baseline; C7H is host-tested only. C7G demonstrated that live WAV processing is associated with substantial host-clock drift, and that the RTC-only ATA read-data interrupt window reduces it. The new `covoxplay -p -i` mode extends that limited window to PIT playback while keeping scheduling and general interrupt processing outside it. See CHANGELOG.md, KERNEL-CHECK.txt and HOST-TESTS.txt. No private media are distributed.
+C7H changes the kernel. Keep your C7G/C7F boot image as rollback. C7H is the functionally validated baseline; all nine timing trials and extended guest tests passed. See [results](../C7H-RESULTS.md) for remaining timing errors. C7G demonstrated that live WAV processing is associated with substantial host-clock drift, and that the RTC-only ATA read-data interrupt window reduces it. The new `covoxplay -p -i` mode extends that limited window to PIT playback while keeping scheduling and general interrupt processing outside it. See CHANGELOG.md, KERNEL-CHECK.txt and HOST-TESTS.txt. No private media are distributed.
 
 ## Install
 
