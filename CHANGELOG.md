@@ -2,6 +2,12 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C7G — experimental timing tools
+
+- Keep the C7F kernel unchanged. Matched raw/live fixtures at 8192 and 22050 Hz, seven playback modes, energy-envelope host timing with isolated capture fallback.
+- Host fixture byte comparisons, drift/noise/ambiguity simulations and guest runner guards pass. Emulator and physical validation pending.
+- [C7G changes and test log](tools/book386/audio/c7g-validation/CHANGELOG.md).
+
 ## C7F — 2026-12-02
 
 - Add opt-in RTC-only ATA read interrupt windows (`covoxplay -i`), preserving PIC masks and restricting nesting to the fast IRQ8 leaf path.
