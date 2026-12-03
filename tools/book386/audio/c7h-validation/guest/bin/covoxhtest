@@ -1,0 +1,35 @@
+#!/bin/bash
+# C7H timing matrix. No background polling.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7h ] || { echo 'Need C7H kernel as root'; exit 2; }
+cd /usr/share/audio || exit 2
+mode=${1:-all}; case "$mode" in all|rtc-raw|rtc-live|rtc-window|pit-raw|pit-live|pit22-raw|pit22-live|pit-window|pit22-window) ;; *) echo 'Usage: covoxhtest [all|rtc-raw|rtc-live|rtc-window|pit-raw|pit-live|pit22-raw|pit22-live|pit-window|pit22-window]'; exit 2;; esac
+log=/var/tmp/c7h-$mode.log; : > "$log"
+say(){ printf '%s\n' "$*" | tee -a "$log"; }
+trap 'say INTERRUPTED; exit 130' INT TERM
+run(){ local name=$1 rate=$2; shift 2; local stage=/var/tmp/c7h-$name-stage.log; say "BEGIN $name"; { date; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"; sync
+ { time covoxplay "$@"; } > "$stage" 2>&1; local rc=$?; cat "$stage" | tee -a "$log"
+ [ "$rc" = 0 ] && grep -qx "Bytes submitted: $((16*rate))" "$stage" && grep -qx "Samples played: $((16*rate)); underrun samples: 0" "$stage" || { say "FAIL: $name accounting or exit"; sync; exit 1; }
+ case "$name" in *-window)
+   grep -Eq '^ATA read windows: [1-9][0-9]*; (RTC|PIT) IRQs serviced inside windows: [1-9][0-9]*$' "$stage" || { say 'FAIL: no nested IRQ evidence; window trial inconclusive'; sync; exit 1; }
+   case "$name" in pit*) grep -Eq '^PIT deferred tick-due IRQ entries: [0-9]+$' "$stage" || { say 'FAIL: missing PIT defer counter'; sync; exit 1; };; esac;; esac
+ { date; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"
+ cat /proc/swapcheck > /var/tmp/c7h-swap-audit.log; cat /var/tmp/c7h-swap-audit.log >> "$log"
+ grep -q '^SwapAudit: PASS' /var/tmp/c7h-swap-audit.log || { say 'FAIL: swap audit'; sync; exit 1; }; say "PASS: $name"; sync
+}
+for trial in rtc-raw rtc-live rtc-window pit-raw pit-live pit22-raw pit22-live pit-window pit22-window; do
+ [ "$mode" = all ] || [ "$mode" = "$trial" ] || continue
+ case "$trial" in
+ rtc-raw) run "$trial" 8192 8192 c7g-8192.raw;;
+ rtc-live) run "$trial" 8192 -w c7g-rtc-live.wav;;
+ rtc-window) run "$trial" 8192 -i -w c7g-rtc-window.wav;;
+ pit-raw) run "$trial" 8192 -p 8192 c7g-8192.raw;;
+ pit-live) run "$trial" 8192 -p -w c7g-pit-live.wav;;
+ pit22-raw) run "$trial" 22050 -p 22050 c7g-22050.raw;;
+ pit22-live) run "$trial" 22050 -p -r 22050 -w c7g-pit22-live.wav;;
+ pit-window) run "$trial" 8192 -p -i -w c7g-pit-window.wav;;
+ pit22-window) run "$trial" 22050 -p -i -r 22050 -w c7g-pit22-window.wav;;
+ esac
+ [ "$mode" != all ] || sleep 6
+done
+say 'C7H COMPLETE'; sync

@@ -1,0 +1,65 @@
+8192: 131072 samples sha256=c72a1e9b5e85caa416f2c4e0de161bcd55ce9b798bda1ff4c3b5412a85549c0b
+22050: 352800 samples sha256=f70a7e5b3483f6f1ce1169b2c10fbd5534b2dd7cc445d28d1a056d7223618b2f
+rc=0 rate=8192 pit=1 bytes=131072 close=1
+PASS C7H actual resampler byte match at 8192 Hz
+rc=0 rate=22050 pit=1 bytes=352800 close=1
+PASS C7H actual resampler byte match at 22050 Hz
+8192: 131072 samples sha256=c72a1e9b5e85caa416f2c4e0de161bcd55ce9b798bda1ff4c3b5412a85549c0b
+22050: 352800 samples sha256=f70a7e5b3483f6f1ce1169b2c10fbd5534b2dd7cc445d28d1a056d7223618b2f
+PASS distinct live fixture inodes, identical PCM source bytes
+PASS rtc-raw: stretch 1.000, measured 1.00000, distorted + noise
+PASS rtc-live: stretch 1.110, measured 1.11000, distorted + noise
+PASS rtc-window: stretch 1.030, measured 1.03000, distorted + noise
+PASS pit-raw: stretch 1.000, measured 1.00047, distorted + noise
+PASS pit-live: stretch 1.060, measured 1.06032, distorted + noise
+PASS pit22-raw: stretch 0.990, measured 0.98992, distorted + noise
+PASS pit22-live: stretch 1.080, measured 1.08010, distorted + noise
+PASS pit-window: stretch 1.010, measured 1.01044, distorted + noise
+PASS pit22-window: stretch 1.020, measured 1.01998, distorted + noise
+C7H host capture: capture.wav; 221.775s; 48000 Hz; envelope resolution 10 ms
+Noise floor 0.0; detection threshold 500.4; 72 candidate markers; 9 trains
+rtc-raw: 8/8 markers; start=2.000s; expected interval=2.000000s; mean=2.080000s
+  duration error=+4.000%; estimated sample rate=7876.92 Hz; interval variation max from mean=0.0ms
+  intervals ms: 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0; median pulse width=520.0ms
+rtc-live: 8/8 markers; start=26.640s; expected interval=2.000000s; mean=2.080000s
+  duration error=+4.000%; estimated sample rate=7876.92 Hz; interval variation max from mean=0.0ms
+  intervals ms: 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0; median pulse width=520.0ms
+rtc-window: 8/8 markers; start=51.280s; expected interval=2.000000s; mean=2.080000s
+  duration error=+4.000%; estimated sample rate=7876.92 Hz; interval variation max from mean=0.0ms
+  intervals ms: 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0, 2080.0; median pulse width=520.0ms
+pit-raw: 8/8 markers; start=75.920s; expected interval=2.004777s; mean=2.085714s
+  duration error=+4.037%; estimated sample rate=7855.34 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2090.0, 2080.0, 2090.0, 2080.0, 2090.0, 2080.0, 2090.0; median pulse width=515.0ms
+pit-live: 8/8 markers; start=100.600s; expected interval=2.004777s; mean=2.085714s
+  duration error=+4.037%; estimated sample rate=7855.34 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2090.0, 2080.0, 2090.0, 2080.0, 2090.0, 2080.0, 2090.0; median pulse width=515.0ms
+pit22-raw: 8/8 markers; start=125.280s; expected interval=1.995840s; mean=2.075714s
+  duration error=+4.002%; estimated sample rate=21245.70 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2080.0, 2070.0, 2080.0, 2080.0, 2070.0, 2080.0, 2070.0; median pulse width=510.0ms
+pit22-live: 8/8 markers; start=149.890s; expected interval=1.995840s; mean=2.075714s
+  duration error=+4.002%; estimated sample rate=21245.70 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2070.0, 2080.0, 2080.0, 2070.0, 2080.0, 2070.0, 2080.0; median pulse width=510.0ms
+pit-window: 8/8 markers; start=174.490s; expected interval=2.004777s; mean=2.085714s
+  duration error=+4.037%; estimated sample rate=7855.34 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2090.0, 2080.0, 2090.0, 2080.0, 2090.0, 2080.0, 2090.0; median pulse width=515.0ms
+pit22-window: 8/8 markers; start=199.170s; expected interval=1.995840s; mean=2.075714s
+  duration error=+4.002%; estimated sample rate=21245.70 Hz; interval variation max from mean=5.7ms
+  intervals ms: 2080.0, 2070.0, 2080.0, 2080.0, 2070.0, 2080.0, 2070.0; median pulse width=510.0ms
+Complete trains: 9/9. Envelope timing is not per-IRQ jitter or proof of sound quality.
+C7H host capture: capture.wav; 24.000s; 48000 Hz; envelope resolution 10 ms
+Noise floor 0.0; detection threshold 924.1; 7 candidate markers; 1 trains
+rtc-live: INCONCLUSIVE: 7/8 markers
+Complete trains: 0/1. Envelope timing is not per-IRQ jitter or proof of sound quality.
+C7H host capture: capture.wav; 20.000s; 48000 Hz; envelope resolution 10 ms
+Noise floor 0.0; detection threshold 12.0; 0 candidate markers; 0 trains
+INCONCLUSIVE: unexpected train count. Rerun individual modes; no automatic assignment.
+Detected train sizes: []
+C7H host capture: capture.wav; 48.000s; 48000 Hz; envelope resolution 10 ms
+Noise floor 0.0; detection threshold 924.1; 16 candidate markers; 2 trains
+INCONCLUSIVE: unexpected train count. Rerun individual modes; no automatic assignment.
+Detected train sizes: [8, 8]
+PASS missing, silent, ambiguous and implausible marker trains rejected
+PASS all nine modes, individual selection, accounting, window evidence and swap audit guards
+PASS shell syntax
+
+PASS syntax check of updated optional guest validation script; runtime validation pending.

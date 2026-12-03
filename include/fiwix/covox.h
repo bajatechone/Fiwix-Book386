@@ -40,10 +40,11 @@
 #define COVOX_DIVISOR 0x4315
 /* C7B: 0=normal, 1=sample clock stalled, 2=producer starved. */
 #define COVOX_FAULT 0x4316
-/* C7F experimental RTC-only PIO read window, opt-in per open. */
+/* C7H experimental RTC/PIT PIO read windows, opt-in per open. */
 #define COVOX_PIO_WINDOW 0x4317
 #define COVOX_PIO_WINDOWS 0x4318
 #define COVOX_PIO_IRQS 0x4319
+#define COVOX_PIT_DEFERRED 0x431a
 #define COVOX_FAULT_CLOCK 1
 #define COVOX_FAULT_STARVED 2
 #define COVOX_FAULT_EMERGENCY 3

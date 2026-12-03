@@ -85,7 +85,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
   argv++;argc--;
  }
  if(pit&&(!fast||trace)){say("PIT playback cannot use generic or trace options.\n");return 2;}
- if(pio&&(!fast||pit)){say("-i requires fast RTC playback.\n");return 2;}
+ if(pio&&!fast){say("-i requires fast playback.\n");return 2;}
  if(trace&&!fast){say("Generic IRQ8 plus tracing disabled after C4 reboot; use -j alone.\n");return 2;}
 #ifdef COVOX_TEST
  if(argc>2){say("Usage: covoxtest [-g] [-j] [-p] [-s] [RATE]\n");return 2;}if(argc==2)rate=parse(argv[1]);
@@ -101,7 +101,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
  }else{rate=parse(argv[1]);if(native||explicit_rate||dither||volume!=100){say("Conversion options require WAV input.\n");return 2;}}
  if(rate>22050&&!experimental){say("Above 22050 Hz requires explicit -x experimental opt-in.\n");return 2;}
 #endif
- if(pio&&(pit||!fast)){say("-i requires fast RTC playback.\n");return 2;}
+ if(pio&&!fast){say("-i requires fast playback.\n");return 2;}
  if(rate!=2048&&rate!=4096&&rate!=8192&&(!pit||(rate!=11025&&rate!=16000&&rate!=22050&&rate!=32000&&rate!=44100))){say("RTC rates: 2048, 4096, 8192; -p PIT adds 11025, 16000, 22050, 32000, 44100 (last two experimental)\n");return 2;}
  #ifndef COVOX_TEST
  if(offline&&pio){say("-i requires live playback.\n");return 2;}
@@ -114,7 +114,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
 #endif
  if(io(COVOX_FAST,fast)||(trace && io(COVOX_TRACE,1))||(pio && io(COVOX_PIO_WINDOW,1))||(pit && io(COVOX_CLOCK,1))||io(COVOX_RATE,rate)!=(int)rate)goto done;
  if(pit&&(divisor=io(COVOX_DIVISOR,0))<=0)goto done;
- say("Covox PCM at ");number(rate);say(" Hz; C7F ");say(pit?"experimental fast IRQ0\n":fast?"fast IRQ8\n":"generic IRQ8\n");if(pit){say("PIT divisor: ");number(divisor);say("; actual integer rate: ");number(1193182U/divisor);say(" Hz\n");}if(trace)say("PIT phase trace enabled (adds per-sample I/O)\n");if(pio)say("Experimental RTC-only ATA read windows enabled\n");
+ say("Covox PCM at ");number(rate);say(" Hz; C7H ");say(pit?"experimental fast IRQ0\n":fast?"fast IRQ8\n":"generic IRQ8\n");if(pit){say("PIT divisor: ");number(divisor);say("; actual integer rate: ");number(1193182U/divisor);say(" Hz\n");}if(trace)say("PIT phase trace enabled (adds per-sample I/O)\n");if(pio)say(pit?"Experimental PIT-only ATA read windows enabled\n":"Experimental RTC-only ATA read windows enabled\n");
 #ifndef COVOX_TEST
  }else say("Decode only: no DAC or audio clock opened.\n");
 #endif
@@ -145,7 +145,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
  if(played<0||under<0||ticks<0||irqs<0)goto done;
  if(io(COVOX_STOP,0)||io(COVOX_RUNNING,0)||io(COVOX_QUEUED,0))goto done;
  say("Bytes submitted: ");number(total);say("\nSamples played: ");number(played);say("; underrun samples: ");number(under);say(pit?"\nAudio IRQ0 count: ":"\nIRQ8 count: ");number(irqs);say("; elapsed PIT ticks (100 Hz): ");number(ticks);say("\nExpected PCM duration seconds (rounded down): ");number(total/rate);say("\nWrite calls: ");number(writes);say("; wait calls: ");number(waits);say("; short writes: ");number(short_writes);say("; EAGAIN retries: ");number(retry_writes);say("\n");
- if(pio){int windows=io(COVOX_PIO_WINDOWS,0),nested=io(COVOX_PIO_IRQS,0);if(windows<0||nested<0)goto done;say("ATA read windows: ");number(windows);say("; RTC IRQs serviced inside windows: ");number(nested);say("\n");}
+ if(pio){int windows=io(COVOX_PIO_WINDOWS,0),nested=io(COVOX_PIO_IRQS,0);if(windows<0||nested<0)goto done;say("ATA read windows: ");number(windows);say(pit?"; PIT IRQs serviced inside windows: ":"; RTC IRQs serviced inside windows: ");number(nested);say("\n");if(pit){int deferred=io(COVOX_PIT_DEFERRED,0);if(deferred<0)goto done;say("PIT deferred tick-due IRQ entries: ");number(deferred);say("\n");}}
  if(trace){int gaps=io(COVOX_GAPS,0),min=io(COVOX_MIN_GAP,0),max=io(COVOX_MAX_GAP,0),late=io(COVOX_LATE_GAPS,0),shortgap=io(COVOX_SHORT_GAPS,0);
   if(gaps<0||min<0||max<0||late<0||shortgap<0)goto done;
   say("PIT phase gaps: ");number(gaps);say("; min/max PIT clocks: ");number(min);say("/");number(max);say("; nominal: ");number(1193182U/rate);say("\nGaps >150% nominal: ");number(late);say("; gaps <50% nominal: ");number(shortgap);say("\n");

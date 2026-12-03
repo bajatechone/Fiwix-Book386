@@ -249,10 +249,21 @@ BUILD_EXCEPTION_SIMUL_ERR(31, except31)	/* INTEL RESERVED */
  incl %ss:covox_pcm+COVOX_UNDERRUN_OFF
  jmp .Lpit_dac
 .Lpit_tick_due:
+ /* A nested IRQ0 may output a sample but MUST NOT enter generic IRQ0.
+  * Retain the whole oscillator debt; later safe IRQs retire one logical
+  * tick each. Normally a sector transfer spans at most one due tick. */
+ cmpl $0, %ss:covox_pio_pit_active
+ je .Lpit_safe_tick
+ movl %edx, %ss:covox_pit_phase
+ incl %ss:covox_pit_deferred_entries
+ jmp .Lpit_fast_return
+.Lpit_safe_tick:
  subl $COVOX_PIT_PERIOD, %edx
  movl %edx, %ss:covox_pit_phase
  cmpl $COVOX_PIT_TAIL, %ss:covox_pit_state
  jne .Lpit_normal_tick
+ cmpl $COVOX_PIT_PERIOD, %edx
+ jae .Lpit_normal_tick /* retire remaining debt before restoring */
  /* Restore normal PIT on a logical tick edge. Sub-sample remainder
   * (less than one sample interval) is discarded at this transition. */
  movb $0x34, %al

@@ -179,7 +179,8 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  puts("PASS: emergency abort during in-flight copy, sticky fault and reopen");
  assert(!covox_open(&i,&f));assert(!covox_pio_begin());
  assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,1));
- assert(covox_ioctl(&i,&f,COVOX_CLOCK,1)==-EINVAL);
+ assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(!covox_ioctl(&i,&f,COVOX_CLOCK,0));
  assert(covox_ioctl(&i,&f,COVOX_FAST,0)==-EINVAL);
  assert(covox_write(&i,&f,(const char *)b,3)==3);
  assert(!covox_ioctl(&i,&f,COVOX_START,0));
@@ -196,4 +197,19 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  }
  assert(!covox_close(&i,&f));assert(!covox_open(&i,&g));assert(!covox_pio_opt_in&&!covox_pio_windows&&!covox_pio_irqs);assert(!covox_close(&i,&g));
  puts("PASS: RTC-only PIO window opt-in, mask and IF restoration, masked IRQ rejection, counters and reopen");
+ assert(!covox_open(&i,&f));assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,1));assert(covox_ioctl(&i,&f,COVOX_RATE,22050)==22050);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ CLI();assert(!covox_pio_begin()); /* ARM cannot nest */
+ covox_pit_state=COVOX_PIT_PLAY;
+ {unsigned cookie;unsigned char m=master_mask,s=slave_mask;
+  master_mask|=1;assert(!covox_pio_begin()&&!iflag);master_mask=m;
+  cookie=covox_pio_begin();assert(cookie&&iflag&&covox_pio_pit_active&&master_mask==0xfe&&slave_mask==0xff);
+  assert(!covox_pio_begin());covox_pit_irqs+=7;covox_pit_deferred_entries=2;covox_pio_end(cookie);
+  assert(!iflag&&!covox_pio_pit_active&&master_mask==m&&slave_mask==s);
+  assert(covox_pio_windows==1&&covox_pio_irqs==7&&covox_ioctl(&i,&f,COVOX_PIT_DEFERRED,0)==2);
+  covox_pit_state=COVOX_PIT_TAIL;assert(!covox_pio_begin());STI();
+ }
+ assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
+ puts("PASS: PIT-only PIO mask/IF restoration, ARM/TAIL and masked IRQ rejection, counters");
  return 0;}

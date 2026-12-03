@@ -95,6 +95,7 @@ static int start_pcm(void)
   outport_b(COVOX_PORT, 128);
   pcm.running = 1;
   covox_pit_phase = covox_pit_irqs = 0;
+  covox_pio_windows = covox_pio_irqs = covox_pit_deferred_entries = 0;
   covox_pit_divisor = covox_pit_rate(rate);
   start_ticks = CURRENT_TICKS;
   watchdog_tick = start_ticks; watchdog_tail = pcm.tail;
@@ -116,7 +117,7 @@ static int start_pcm(void)
 	outport_b(COVOX_PORT, 128);
 	pcm.running = 1;
 	covox_interrupt.ticks = 0;
-    covox_pio_windows = covox_pio_irqs = 0;
+    covox_pio_windows = covox_pio_irqs = covox_pit_deferred_entries = 0;
     reset_trace();
     covox_late_limit = (OSCIL * 3U / 2) / rate;
     covox_short_limit = OSCIL / (2 * rate);
@@ -180,7 +181,7 @@ static int covox_open(struct inode *i, struct fd *f)
     covox_trace = 0;
     reset_trace();
 	writer_busy = stream_fault = 0;
-    covox_pio_opt_in = covox_pio_windows = covox_pio_irqs = 0;
+    covox_pio_opt_in = covox_pio_windows = covox_pio_irqs = covox_pit_deferred_entries = 0;
 	RESTORE_FLAGS(flags);
 	return 0;
 }
@@ -278,13 +279,13 @@ static int covox_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
 		else if(arg <= 1 && (arg || (!covox_trace && !pit_mode && !covox_pio_opt_in))) { fast_mode = arg; rc = 0; }
 	} else if(cmd == COVOX_PIO_WINDOW) {
         if(pcm.running || writer_busy) rc = -EBUSY;
-        else if(arg <= 1 && (!arg || (fast_mode && !pit_mode))) { covox_pio_opt_in = arg; rc = 0; }
+        else if(arg <= 1 && (!arg || fast_mode)) { covox_pio_opt_in = arg; rc = 0; }
     } else if(cmd == COVOX_TRACE) {
         if(pcm.running || writer_busy) rc = -EBUSY;
         else if(arg <= 1 && (!arg || (fast_mode && !pit_mode))) { covox_trace = arg; rc = 0; }
     } else if(cmd == COVOX_CLOCK) {
         if(pcm.running || covox_used(&pcm) || writer_busy) rc = -EBUSY;
-        else if(arg <= 1 && (!arg || (fast_mode && !covox_trace && !covox_pio_opt_in))) {
+        else if(arg <= 1 && (!arg || (fast_mode && !covox_trace))) {
          pit_mode = arg; rate = 4096; rc = 0;
         }
     } else if(cmd == COVOX_RATE) {
@@ -307,6 +308,7 @@ static int covox_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
             case COVOX_FAULT: rc = stream_fault; break;
             case COVOX_PIO_WINDOWS: rc = covox_pio_windows; break;
             case COVOX_PIO_IRQS: rc = covox_pio_irqs; break;
+            case COVOX_PIT_DEFERRED: rc = covox_pit_deferred_entries > 0x7fffffffU ? 0x7fffffff : covox_pit_deferred_entries; break;
             case COVOX_GAPS: rc = covox_gap_count; break;
             case COVOX_MIN_GAP: rc = covox_gap_count ? covox_min_gap : 0; break;
             case COVOX_MAX_GAP: rc = covox_max_gap; break;

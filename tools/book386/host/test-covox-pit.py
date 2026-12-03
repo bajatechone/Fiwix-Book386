@@ -43,6 +43,7 @@ static void copy(void*d,const void*s,unsigned n){unsigned char*a=d;const unsigne
 #include "covox-core.inc"
 struct covox_stream covox_pcm;
 unsigned covox_pit_state,covox_pit_phase,covox_pit_divisor,covox_pit_irqs,kstat[5];
+unsigned covox_pio_pit_active,covox_pit_deferred_entries;
 unsigned mock_writes,mock_ticks,mock_eoi,mock_io_count;
 unsigned char mock_dac,mock_mode,mock_low,mock_high;
 extern int run_irq0(void);
@@ -70,6 +71,21 @@ static int run(void){unsigned r,i,d,t,w,base;unsigned rates[]={2048,4096,8192,11
   CHECK(mock_io_count==2&&(mock_low|(mock_high<<8))==COVOX_PIT_PERIOD);
   CHECK(!run_irq0()&&mock_ticks==t+2&&mock_writes==w);
  }
+ /* Multi-period nested debt must never invoke generic timer or double EOI. */
+ covox_clear(s);s->running=1;s->head=4096;covox_pit_state=COVOX_PIT_PLAY;
+ covox_pit_divisor=54;covox_pit_phase=COVOX_PIT_PERIOD-10;covox_pit_irqs=0;
+ covox_pio_pit_active=1;covox_pit_deferred_entries=0;t=mock_ticks;base=mock_eoi;
+ for(i=0;i<600;i++)CHECK(!run_irq0());
+ CHECK(mock_ticks==t&&mock_eoi==base+600&&s->tail==600&&covox_pit_deferred_entries==600);
+ CHECK(covox_pit_phase==COVOX_PIT_PERIOD-10+600*54);
+ covox_pio_pit_active=0;
+ for(i=0;i<3;i++)CHECK(!run_irq0());
+ CHECK(mock_ticks==t+3&&mock_eoi==base+603&&s->tail==603);
+ CHECK(covox_pit_phase==COVOX_PIT_PERIOD-10+603*54-3*COVOX_PIT_PERIOD);
+ /* Closing with accumulated debt drains all due ticks before restore. */
+ covox_pit_state=COVOX_PIT_TAIL;covox_pit_phase=3*COVOX_PIT_PERIOD+10;t=mock_ticks;w=mock_writes;base=mock_eoi;
+ for(i=0;i<3;i++)CHECK(!run_irq0());
+ CHECK(mock_ticks==t+3&&mock_eoi==base+3&&mock_writes==w&&covox_pit_state==COVOX_PIT_IDLE);
  return 0;
 }
 void entry(unsigned *sp){int r=run();__asm__ volatile("int $0x80"::"a"(1),"b"(r):"memory");for(;;){}}
@@ -80,7 +96,7 @@ with tempfile.TemporaryDirectory() as td:
  subprocess.run(['gcc','-m32','-march=i386','-O2','-ffreestanding','-fno-pie','-fno-stack-protector','-nostdlib','-no-pie','-static',*inc,str(root/'tools/book386/guest/start.S'),str(p/'irq.S'),str(p/'test.c'),'-o',str(p/'test')],check=True)
  try:
   subprocess.run([str(p/'test')],check=True)
-  print('PASS: i386 PIT IRQ0 sample sequence, register preservation, logical tick division, arm/tail and EOI (mocked I/O)')
+  print('PASS: i386 PIT IRQ0 sample sequence, register preservation, logical tick division, nested debt/catch-up, arm/tail and EOI (mocked I/O)')
  except OSError as e:
   if e.errno!=errno.ENOEXEC: raise
   a=asm.replace('%ss:','').replace('pushl %eax','pushq %rax').replace('pushl %edx','pushq %rdx').replace('popl %eax','popq %rax').replace('popl %edx','popq %rdx').replace(' pushl %ds\n xorl %eax,%eax\n movw %ax,%ds\n','').replace(' popl %ds\n','')

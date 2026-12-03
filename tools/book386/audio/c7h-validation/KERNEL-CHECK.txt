@@ -1,0 +1,67 @@
+python3 tools/book386/check-isa.py fiwix
+ELF32/i386, Multiboot v1, no unresolved symbols, selected instruction audit passed.
+bash tools/book386/run-host-tests.sh
+PASS test-address
+PASS: guest CRC32 algorithm, standard vector and split input
+PASS test-c7-crc
+PASS: grouped immediate error remains sticky across following success
+PASS test-c7-group
+PASS: real resource and page waits enter sleep with IF masked and preserve caller IF
+PASS test-c7-locks
+PASS test-cache-policy
+PASS test-clean-buffers
+PASS: 240 fragmented stereo/mono PCM streams, odd input boundaries, volume and dither
+PASS test-covox-blocks
+PASS: high-rate refill backpressure rejects tiny writes, permits bounded wait and bulk refill
+PASS: generic plus trace rejected in both orders and at start; fast trace lifecycle
+PASS: independent clock/producer stall recovery, sticky fault, EOF and reopen
+PASS: bounded monotonic positions, discard/restart and scalar ioctl limit
+PASS: PIT configuration, RTC isolation, arm cancellation, tail restoration request, and option validation
+PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration
+PASS: emergency abort during in-flight copy, sticky fault and reopen
+PASS: RTC-only PIO window opt-in, mask and IF restoration, masked IRQ rejection, counters and reopen
+PASS: PIT-only PIO mask/IF restoration, ARM/TAIL and masked IRQ rejection, counters
+PASS test-covox-driver
+8192: 131072 samples sha256=c72a1e9b5e85caa416f2c4e0de161bcd55ce9b798bda1ff4c3b5412a85549c0b
+22050: 352800 samples sha256=f70a7e5b3483f6f1ce1169b2c10fbd5534b2dd7cc445d28d1a056d7223618b2f
+rc=0 rate=8192 pit=1 bytes=131072 close=1
+rc=0 rate=22050 pit=1 bytes=352800 close=1
+PASS test-covox-player
+PASS: 45 rate pairs, exact rational sample count/weighted integration, stereo downmix, volume and dither bounds
+PASS test-covox-resample
+PASS: streaming WAV header, odd chunk padding, short reads, malformed formats and PCM conversion
+PASS test-covox-wav
+PASS: RTC rates, queue capacity, wraparound, order, underrun silence, EOF and reset
+PASS test-covox
+PASS: grouped I/O completion before sleep, completion during sleep, spurious wake, preserved IF state
+PASS test-gbread
+PASS: probe, absent/OPL2/timeout rejection, timer cleanup, two-bank reset and register validation
+PASS test-opl3
+PASS test-paging
+PASS test-slab
+PASS test-swap-probe
+PASS: fast IRQ8 queue instructions with x86-64 wrapper and mocked I/O; i386 fixture compiled, native ELF32 execution unavailable
+PASS: PIT IRQ0 sample sequence, logical tick division, arm/tail and EOI with x86-64 mocked I/O; i386 fixture compiled
+Testing with actual host Berkeley SoftFloat archive.
+11259 exact fast paths compared with reference arithmetic
+40958 new exact arithmetic cases compared with reference
+benchmark-like 1000 iterations: 2000 page validation calls
+44256 32-bit ALU/general exact fast paths compared with native reference
+50110 new compiled positive exact paths compared with reference
+768 native binary80 arithmetic/status oracle cases passed
+576 native special-value arithmetic/status nan cases passed
+768 native boundary arithmetic/status edge cases passed
+252273 decoder, memory and state checks passed (host mock)
+Testing optional bridge build as well.
+11259 exact fast paths compared with reference arithmetic
+40958 new exact arithmetic cases compared with reference
+benchmark-like 1000 iterations: 2000 page validation calls
+44256 32-bit ALU/general exact fast paths compared with native reference
+50110 new compiled positive exact paths compared with reference
+768 native binary80 arithmetic/status oracle cases passed
+576 native special-value arithmetic/status nan cases passed
+768 native boundary arithmetic/status edge cases passed
+1000 loop iterations: 250 emulation entries (previously 1000)
+256623 decoder, memory and state checks passed (host mock)
+540,658 native differential assertions passed; 32-bit object has no external dependencies.
+PASS software FPU signal snapshot, nested distinct signals, pending status and invalid restore guards

@@ -2,11 +2,11 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
-## C7H — experimental build (not yet integrated into the validated kernel)
+## C7H — functionally validated (86Box)
 
 - Extend restricted ATA read-data interrupt windows to optional PIT playback. Defer logical timer processing during the nested leaf IRQ path.
 - Add nested IRQ/defer counters, nine-mode timing matrix, concurrent CRC check, endurance and paging regression.
-- Host build and mock tests pass; 86Box and physical validation pending. [Build notes](tools/book386/audio/C7H-CHANGES.md).
+- Host build, mock tests, all nine timing trials and extended guest suite pass. Optimized PIT timing error +2.470% at 8192 and +7.509% at 22050 Hz; targets not yet reached. [Validation](tools/book386/audio/C7H-RESULTS.md). Physical validation pending. [Build notes](tools/book386/audio/C7H-CHANGES.md).
 
 ## C7G — validated diagnostic milestone
 

@@ -62,3 +62,5 @@ bash "$book386/audio/tests/run.sh" "$scratch/midi/"*.mid
 python3 "$book386/audio/c7-validation/test-c7e-runner.py"
 
 python3 "$book386/audio/c7f-validation/test-c7f-runner.py"
+
+python3 "$book386/audio/c7h-validation/test-runner.py"

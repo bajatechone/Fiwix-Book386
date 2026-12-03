@@ -2,7 +2,7 @@
 
 A lightweight Unix-like operating system project for the Book386 (Book86), based on [Fiwix](https://github.com/mikaku/Fiwix) by Jordi Sanfeliu. The goal is a practical, independently installable system for the original 386SX hardware.
 
-**Development baseline: C7F.** The repository contains the kernel, hardware drivers, selected user-space programs and development tools. It currently requires an existing FiwixOS userland and bootloader; it is not yet a complete standalone distribution. Development is tested in 86Box. Physical Book386 testing is pending.
+**Development baseline: C7H.** The repository contains the kernel, hardware drivers, selected user-space programs and development tools. It currently requires an existing FiwixOS userland and bootloader; it is not yet a complete standalone distribution. Development is tested in 86Box. Physical Book386 testing is pending.
 
 ## Supported hardware and capabilities
 
@@ -13,7 +13,7 @@ Target: 40 MHz 386SX, 16 MiB RAM, IDE CompactFlash, VGA, RTL8019AS Ethernet, Yam
 - **Networking:** RTL8019AS/NE2000 ISA Ethernet with lwIP, PnP activation and programmed I/O.
 - **Floating point:** integrated integer-based x87 software emulation for machines without a coprocessor. Hardware 387SX context isolation and exception handling still need work.
 - **FM audio:** native `/dev/opl3` driver, MIDI type 0/1 player, 128-program two-/four-operator FM banks and 47 percussion mappings.
-- **Digital audio:** native `/dev/covox`, interrupt-driven unsigned 8-bit mono PCM, RTC and optional PIT clocks, integer WAV downmix/resampling, volume and dither, bounded buffering and watchdog recovery. 8.192 and 22.05 kHz full-song playback completed in 86Box; actual sound timing/fidelity is still being investigated. Optional RTC-only IDE read interrupt windows reduce measured playback timing error under load.
+- **Digital audio:** native `/dev/covox`, interrupt-driven unsigned 8-bit mono PCM, RTC and optional PIT clocks, integer WAV downmix/resampling, volume and dither, bounded buffering and watchdog recovery. 8.192 and 22.05 kHz full-song playback completed in 86Box; actual sound timing/fidelity is still being investigated. Optional RTC/PIT IDE read interrupt windows reduce measured playback timing error under load.
 - **Diagnostics:** kernel and audio regression utilities, emergency keyboard snapshots/abort, `sysdiag`, memory and paging counters.
 
 ## Build
@@ -52,15 +52,15 @@ covoxplay -w song.wav
 covoxplay -p -r 22050 -w song.wav
 ```
 
-WAV input is integer PCM, mono/stereo, 8/16-bit; default WAV output is 8192 Hz. `-i` enables experimental RTC read windows. Higher rates above 22.05 kHz are experimental. Private media is not distributed; import your own. See [audio documentation](tools/book386/audio/README.md) and [C7F test guide](tools/book386/audio/c7f-validation/README.md).
+WAV input is integer PCM, mono/stereo, 8/16-bit; default WAV output is 8192 Hz. `-i` enables optional restricted IDE read windows with either fast RTC or PIT playback. Higher rates above 22.05 kHz are experimental. Private media is not distributed; import your own. See [audio documentation](tools/book386/audio/README.md) and [C7H test guide](tools/book386/audio/c7h-validation/README.md).
 
 ## Status and roadmap
 
-The kernel, networking, software FPU, FM MIDI and PCM drivers are implemented. C7F passed the guest regression, endurance and memory-pressure suites. C7G completed the independent timing matrix on the same kernel; C7H is an experimental PIT-window build undergoing validation. Audio fidelity and clock accuracy remain open; the real machine has not yet been tested. Current limitations include root-only sound devices, no OSS `/dev/dsp` or `/dev/mixer`, no native MP3/tracker decoding, and incomplete native 387SX context support. USB and further peripheral support, a lightweight userland and a complete installable system are future work.
+The kernel, networking, software FPU, FM MIDI and PCM drivers are implemented. C7H passed the guest regression, endurance, CRC and memory-pressure suites; independent timing shows improved but still imperfect playback under load. Audio fidelity and clock accuracy remain open; the real machine has not yet been tested. Current limitations include root-only sound devices, no OSS `/dev/dsp` or `/dev/mixer`, no native MP3/tracker decoding, and incomplete native 387SX context support. USB and further peripheral support, a lightweight userland and a complete installable system are future work.
 
 - [Development changelog](CHANGELOG.md)
 - [Audio status and technical validation](tools/book386/audio/AUDIO-STATUS.md)
-- [C7F validation report](tools/book386/audio/C7F-RESULTS.md)
+- [C7H validation report](tools/book386/audio/C7H-RESULTS.md)
 - [Upstream README](README.upstream.md)
 
 ## License

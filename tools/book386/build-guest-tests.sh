@@ -43,6 +43,8 @@ done
 install -m 755 "$book386/audio/c7-validation/guest/bin/"* "$output/"
 install -m 755 "$book386/audio/c7f-validation/guest/bin/"* "$output/"
 python3 "$book386/audio/c7f-validation/make-c7f-fixtures.py" "$1/share/audio"
+install -m 755 "$book386/audio/c7h-validation/guest/bin/"* "$output/"
+python3 "$book386/audio/c7h-validation/make-fixtures.py" "$1/share/audio"
 
 for source in "$x87"/x87-*.S; do
     name=$(basename "$source" .S)
