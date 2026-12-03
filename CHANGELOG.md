@@ -1,0 +1,27 @@
+# Development changelog
+
+Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
+
+## C7F — 2026-12-02
+
+- Add opt-in RTC-only ATA read interrupt windows (`covoxplay -i`), preserving PIC masks and restricting nesting to the fast IRQ8 leaf path.
+- Add window/IRQ counters and option guards, synthetic capture fixtures, independent host audio analyzer, endurance/pressure/regression runners.
+- Preserve C7E paging policy and default PCM clocks. All four guest phases pass; independent host capture identifies only two of five trains. See [C7F results](tools/book386/audio/C7F-RESULTS.md).
+
+## C7A–C7E
+
+- Fixed-point WAV resampling, mono downmix, volume/dither, optimized integer conversion and fragmented-read correctness.
+- Watchdog and cancellation/reopen handling, grouped disk read and locking fixes, live diagnostics and emergency snapshot/abort.
+- Cache-first memory reclamation and soft buffer-cache budget; full file verification, genuine swap pressure and full-song 8192 Hz endurance validated. [C7E results](tools/book386/audio/C7E-RESULTS.md).
+
+## C1–C6
+
+Native Covox PCM driver, optimized i386 RTC and PIT interrupt paths, 16 KiB buffering, bounded refill waits, PCM WAV conversion and experimental higher rates.
+
+## A1–A4
+
+Native OPL3, MIDI sequencing, original GM-style two- and four-operator banks and percussion mapping.
+
+## V047 / v0.4.0-pre7
+
+Compact kernel structures, optimized integer operations, shared TSS, I/O permission isolation, anonymous swap and regression tools; RTL8019AS v0.2.0 and software x87 v0.8.0 integration.

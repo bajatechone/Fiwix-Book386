@@ -41,6 +41,8 @@ for name in c7read covoxrecover covoxbench-short; do
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
 done
 install -m 755 "$book386/audio/c7-validation/guest/bin/"* "$output/"
+install -m 755 "$book386/audio/c7f-validation/guest/bin/"* "$output/"
+python3 "$book386/audio/c7f-validation/make-c7f-fixtures.py" "$1/share/audio"
 
 for source in "$x87"/x87-*.S; do
     name=$(basename "$source" .S)

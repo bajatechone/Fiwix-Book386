@@ -52,7 +52,7 @@ static int stage(const unsigned char *p,unsigned n){
 static void mark(const char *s,unsigned n){if(progress){say(s);number(n);say("\n");}}
 #endif
 static int drain(void){if(!total)return 0;if(start()||io(COVOX_END,0)||io(COVOX_DRAIN,0))return -1;return io(COVOX_QUEUED,0)||io(COVOX_PLAYED,0)!=(int)total?-1:0;}
-static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,rc=1,n,i;int under=0,played=0,ticks=0,irqs=0,fast=1,trace=0,pit=0,divisor=0;
+static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,rc=1,n,i;int under=0,played=0,ticks=0,irqs=0,fast=1,trace=0,pit=0,divisor=0,pio=0;
 #ifdef COVOX_TEST
  unsigned int tone_seconds=1;rate=4096;
 #else
@@ -62,6 +62,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
   if(argv[1][1]=='g')fast=0;
   else if(argv[1][1]=='j')trace=1;
   else if(argv[1][1]=='p')pit=1;
+  else if(argv[1][1]=='i')pio=1;
 #ifdef COVOX_TEST
   else if(argv[1][1]=='s')tone_seconds=4;
 #else
@@ -84,11 +85,12 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
   argv++;argc--;
  }
  if(pit&&(!fast||trace)){say("PIT playback cannot use generic or trace options.\n");return 2;}
+ if(pio&&(!fast||pit)){say("-i requires fast RTC playback.\n");return 2;}
  if(trace&&!fast){say("Generic IRQ8 plus tracing disabled after C4 reboot; use -j alone.\n");return 2;}
 #ifdef COVOX_TEST
  if(argc>2){say("Usage: covoxtest [-g] [-j] [-p] [-s] [RATE]\n");return 2;}if(argc==2)rate=parse(argv[1]);
 #else
- if((wav&&argc!=2)||(!wav&&argc!=3)){say("Usage: covoxplay [-p] [-x] RATE file.raw (unsigned 8-bit mono)\n       covoxplay [-p] [-r RATE|-n] [-x] [-d] [-v 0..100] -w file.wav\n       WAV defaults to 8192 Hz; -n uses source rate; -x enables >22050.\n       -b decodes without opening DAC; -t prints per-block progress; -l prints sparse progress.\n");return 2;}
+ if((wav&&argc!=2)||(!wav&&argc!=3)){say("Usage: covoxplay [-p] [-x] RATE file.raw (unsigned 8-bit mono)\n       covoxplay [-p|-i] [-r RATE|-n] [-x] [-d] [-v 0..100] -w file.wav\n       WAV defaults to 8192 Hz; -n uses source rate; -x enables >22050.\n       -b decodes without opening DAC; -t prints per-block progress; -l prints sparse progress.\n");return 2;}
  in=sys(5,(long)argv[wav?1:2],0,0);if(in<0){say("Cannot open input\n");return 2;}
  if(wav){if(wav_header(in,&wi)){say("Invalid or unsupported PCM WAV\n");sys(6,in,0,0);return 2;}if(native&&explicit_rate){say("Choose -n or -r, not both.\n");return 2;}
   rate=native?wi.rate:output;
@@ -99,8 +101,10 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
  }else{rate=parse(argv[1]);if(native||explicit_rate||dither||volume!=100){say("Conversion options require WAV input.\n");return 2;}}
  if(rate>22050&&!experimental){say("Above 22050 Hz requires explicit -x experimental opt-in.\n");return 2;}
 #endif
+ if(pio&&(pit||!fast)){say("-i requires fast RTC playback.\n");return 2;}
  if(rate!=2048&&rate!=4096&&rate!=8192&&(!pit||(rate!=11025&&rate!=16000&&rate!=22050&&rate!=32000&&rate!=44100))){say("RTC rates: 2048, 4096, 8192; -p PIT adds 11025, 16000, 22050, 32000, 44100 (last two experimental)\n");return 2;}
  #ifndef COVOX_TEST
+ if(offline&&pio){say("-i requires live playback.\n");return 2;}
  if(offline&&!wav){say("Decode-only requires WAV.\n");return 2;}
  if(!offline){
 #endif
@@ -108,9 +112,9 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
 #ifdef COVOX_TEST
  if(sys(5,(long)"/dev/covox",1,0)!=-16||io(COVOX_RATE,12345)!=-22||io(COVOX_START,0)!=-22){say("FAIL: exclusivity/rate/empty start\n");goto done;}
 #endif
- if(io(COVOX_FAST,fast)||(trace && io(COVOX_TRACE,1))||(pit && io(COVOX_CLOCK,1))||io(COVOX_RATE,rate)!=(int)rate)goto done;
+ if(io(COVOX_FAST,fast)||(trace && io(COVOX_TRACE,1))||(pio && io(COVOX_PIO_WINDOW,1))||(pit && io(COVOX_CLOCK,1))||io(COVOX_RATE,rate)!=(int)rate)goto done;
  if(pit&&(divisor=io(COVOX_DIVISOR,0))<=0)goto done;
- say("Covox PCM at ");number(rate);say(" Hz; C7D ");say(pit?"experimental fast IRQ0\n":fast?"fast IRQ8\n":"generic IRQ8\n");if(pit){say("PIT divisor: ");number(divisor);say("; actual integer rate: ");number(1193182U/divisor);say(" Hz\n");}if(trace)say("PIT phase trace enabled (adds per-sample I/O)\n");
+ say("Covox PCM at ");number(rate);say(" Hz; C7F ");say(pit?"experimental fast IRQ0\n":fast?"fast IRQ8\n":"generic IRQ8\n");if(pit){say("PIT divisor: ");number(divisor);say("; actual integer rate: ");number(1193182U/divisor);say(" Hz\n");}if(trace)say("PIT phase trace enabled (adds per-sample I/O)\n");if(pio)say("Experimental RTC-only ATA read windows enabled\n");
 #ifndef COVOX_TEST
  }else say("Decode only: no DAC or audio clock opened.\n");
 #endif
@@ -141,6 +145,7 @@ static int run(unsigned int argc,char **argv){unsigned int rate=8192;int in=-1,r
  if(played<0||under<0||ticks<0||irqs<0)goto done;
  if(io(COVOX_STOP,0)||io(COVOX_RUNNING,0)||io(COVOX_QUEUED,0))goto done;
  say("Bytes submitted: ");number(total);say("\nSamples played: ");number(played);say("; underrun samples: ");number(under);say(pit?"\nAudio IRQ0 count: ":"\nIRQ8 count: ");number(irqs);say("; elapsed PIT ticks (100 Hz): ");number(ticks);say("\nExpected PCM duration seconds (rounded down): ");number(total/rate);say("\nWrite calls: ");number(writes);say("; wait calls: ");number(waits);say("; short writes: ");number(short_writes);say("; EAGAIN retries: ");number(retry_writes);say("\n");
+ if(pio){int windows=io(COVOX_PIO_WINDOWS,0),nested=io(COVOX_PIO_IRQS,0);if(windows<0||nested<0)goto done;say("ATA read windows: ");number(windows);say("; RTC IRQs serviced inside windows: ");number(nested);say("\n");}
  if(trace){int gaps=io(COVOX_GAPS,0),min=io(COVOX_MIN_GAP,0),max=io(COVOX_MAX_GAP,0),late=io(COVOX_LATE_GAPS,0),shortgap=io(COVOX_SHORT_GAPS,0);
   if(gaps<0||min<0||max<0||late<0||shortgap<0)goto done;
   say("PIT phase gaps: ");number(gaps);say("; min/max PIT clocks: ");number(min);say("/");number(max);say("; nominal: ");number(1193182U/rate);say("\nGaps >150% nominal: ");number(late);say("; gaps <50% nominal: ");number(shortgap);say("\n");

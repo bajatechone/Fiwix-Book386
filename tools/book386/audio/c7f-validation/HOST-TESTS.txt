@@ -1,0 +1,31 @@
+PASS: streaming WAV header, odd chunk padding, short reads, malformed formats and PCM conversion
+PASS: 45 rate pairs, exact rational sample count/weighted integration, stereo downmix, volume and dither bounds
+PASS: 240 fragmented stereo/mono PCM streams, odd input boundaries, volume and dither
+rc=0 rate=8192 pit=0 bytes=49152 close=1
+rc=0 rate=11025 pit=1 bytes=66150 close=1
+rc=0 rate=16000 pit=1 bytes=96000 close=1
+rc=0 rate=22050 pit=1 bytes=132300 close=1
+rc=0 rate=32000 pit=1 bytes=192000 close=1
+rc=0 rate=44100 pit=1 bytes=264600 close=1
+rc=0 rate=8192 pit=0 bytes=49152 close=1
+rc=2 rate=0 pit=0 bytes=0 close=0
+rc=2 rate=0 pit=0 bytes=0 close=0
+rc=2 rate=0 pit=0 bytes=0 close=0
+rc=2 rate=0 pit=0 bytes=0 close=0
+  Machine:                           Intel 80386
+  Machine:                           Intel 80386
+PASS: high-rate refill backpressure rejects tiny writes, permits bounded wait and bulk refill
+PASS: generic plus trace rejected in both orders and at start; fast trace lifecycle
+PASS: independent clock/producer stall recovery, sticky fault, EOF and reopen
+PASS: bounded monotonic positions, discard/restart and scalar ioctl limit
+PASS: PIT configuration, RTC isolation, arm cancellation, tail restoration request, and option validation
+PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration
+PASS: emergency abort during in-flight copy, sticky fault and reopen
+PASS: RTC-only PIO window opt-in, mask and IF restoration, masked IRQ rejection, counters and reopen
+PASS synthetic capture rtc-raw: known stretch 1.000, measured 1.00000, median corr 1.000
+PASS synthetic capture rtc-live: known stretch 1.100, measured 1.10000, median corr 1.000
+PASS synthetic capture rtc-window: known stretch 1.050, measured 1.05000, median corr 1.000
+PASS synthetic capture pit-live: known stretch 1.000, measured 1.00000, median corr 0.969
+PASS synthetic capture pit22-live: known stretch 1.000, measured 1.00000, median corr 1.000
+PASS: five known-duration synthetic marker trains; hardware timing still unverified
+PASS: timing matrix, sample/underrun/window/audit failure detection, endurance, pressure, regression runner mocks

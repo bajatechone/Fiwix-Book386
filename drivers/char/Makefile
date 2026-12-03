@@ -16,4 +16,4 @@ clean:
 	rm -f *.o
 
 
-covox.o: covox-core.inc $(FIWIX_INCLUDE)/covox.h
+covox.o: covox-core.inc covox-pio.inc $(FIWIX_INCLUDE)/covox.h

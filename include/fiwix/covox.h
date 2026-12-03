@@ -40,6 +40,10 @@
 #define COVOX_DIVISOR 0x4315
 /* C7B: 0=normal, 1=sample clock stalled, 2=producer starved. */
 #define COVOX_FAULT 0x4316
+/* C7F experimental RTC-only PIO read window, opt-in per open. */
+#define COVOX_PIO_WINDOW 0x4317
+#define COVOX_PIO_WINDOWS 0x4318
+#define COVOX_PIO_IRQS 0x4319
 #define COVOX_FAULT_CLOCK 1
 #define COVOX_FAULT_STARVED 2
 #define COVOX_FAULT_EMERGENCY 3
@@ -49,6 +53,8 @@
 #define COVOX_PIT_ARM 3
 #ifndef ASM_FILE
 extern unsigned int covox_pit_state, covox_pit_phase, covox_pit_divisor;
+unsigned int covox_pio_begin(void);
+void covox_pio_end(unsigned int);
 void covox_init(void);
 void covox_timer_tick(void);
 void covox_emergency_stop(void);

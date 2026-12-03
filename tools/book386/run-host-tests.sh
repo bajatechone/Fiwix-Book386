@@ -18,6 +18,7 @@ ln -s "$root/include/fiwix/opl3.h" "$scratch/opl3.h"
 ln -s "$root/drivers/char/opl3-core.inc" "$scratch/opl3-core.inc"
 ln -s "$root/include/fiwix/covox.h" "$scratch/covox.h"
 ln -s "$root/drivers/char/covox-core.inc" "$scratch/covox-core.inc"
+ln -s "$root/drivers/char/covox-pio.inc" "$scratch/covox-pio.inc"
 sed -e '/^#include <fiwix\//d' -e 's/__size_t/size_t/g' "$root/drivers/char/covox.c" > "$scratch/covox-driver.inc"
 # Test the VMA teardown path directly from the current kernel.
 awk '/^void release_binary\(/ { exit } /^void free_vma_pages\(/ { copying=1 } copying' \
@@ -59,3 +60,5 @@ python3 "$book386/audio/tools/make-audition.py" "$scratch/midi"
 bash "$book386/audio/tests/run.sh" "$scratch/midi/"*.mid
 
 python3 "$book386/audio/c7-validation/test-c7e-runner.py"
+
+python3 "$book386/audio/c7f-validation/test-c7f-runner.py"

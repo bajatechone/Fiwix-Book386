@@ -6,6 +6,7 @@
  */
 
 #include <fiwix/asm.h>
+#include <fiwix/covox.h>
 #include <fiwix/buffer.h>
 #include <fiwix/ata.h>
 #include <fiwix/ata_pci.h>
@@ -196,7 +197,11 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
 		inport_b(ide->base + ATA_STATUS);	/* clear any pending interrupt */
 		return -EIO;
 	}
-	drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer, xd->datalen / drive->xfer.copy_raw_factor);
+	{
+        unsigned int window = ide->irq_timeout ? 0 : covox_pio_begin();
+        drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer, xd->datalen / drive->xfer.copy_raw_factor);
+        covox_pio_end(window);
+    }
 	xd->count += xd->nrsectors;
 	if(xd->count < xd->sectors_to_io) {
 		xd->offset += xd->nrsectors;

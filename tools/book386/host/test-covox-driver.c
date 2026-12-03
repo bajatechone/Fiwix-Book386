@@ -24,9 +24,14 @@ static int mock_sleep(void *address,int state) {(void)address;(void)state;sleep_
 #include "../covox.h"
 #define MINOR(x) ((x)&255)
 #define IS_SUPERUSER superuser
-#define SAVE_FLAGS(f) ((f)=iflag)
+#define SAVE_FLAGS(f) ((f)=iflag?0x200U:0U)
 #define CLI() (iflag=0)
-#define RESTORE_FLAGS(f) (iflag=(f))
+#define STI() (iflag=1)
+#define PIC_MASTER 0x20
+#define PIC_SLAVE 0xa0
+#define DATA 1
+#define CASCADE_IRQ 2
+#define RESTORE_FLAGS(f) (iflag=!!((f)&0x200U))
 #define CHR_DEV 2
 #define CMOS_STATA 10
 #define CMOS_STATB 11
@@ -49,7 +54,9 @@ static void disable_irq(int n){assert(n==8&&!iflag);unmasked=0;}
 static void enable_irq(int n){assert(n==8&&!iflag);unmasked=1;}
 static unsigned char cmos_read(unsigned n){unsigned char v=rtc[n];assert(!iflag);if(n==12)rtc[n]=0;return v;}
 static void cmos_write(unsigned n,unsigned char v){assert(!iflag);rtc[n]=v;rtc_writes++;}
-static void outport_b(unsigned port,unsigned char v){assert(!iflag&&port==COVOX_PORT);dac=v;dac_writes++;}
+static unsigned char master_mask=0xf8, slave_mask=0xbe;
+static unsigned char inport_b(unsigned port){assert(!iflag);assert(port==0x21||port==0xa1);return port==0x21?master_mask:slave_mask;}
+static void outport_b(unsigned port,unsigned char v){assert(!iflag);if(port==0x21){master_mask=v;return;}if(port==0xa1){slave_mask=v;return;}assert(port==COVOX_PORT);dac=v;dac_writes++;}
 #include "../covox-driver.inc"
 static void tick(unsigned status){assert(unmasked);rtc[12]=status;CLI();covox_irq(8,0);iflag=1;}
 int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsigned char b[]={0,123,255};
@@ -170,4 +177,23 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  assert(stream_fault==COVOX_FAULT_EMERGENCY&&!pcm.running&&!covox_used(&pcm)&&!writer_busy&&dac==128&&!unmasked);
  assert(!covox_close(&i,&f));assert(!covox_open(&i,&g));assert(!stream_fault);assert(!covox_close(&i,&g));
  puts("PASS: emergency abort during in-flight copy, sticky fault and reopen");
+ assert(!covox_open(&i,&f));assert(!covox_pio_begin());
+ assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,1));
+ assert(covox_ioctl(&i,&f,COVOX_CLOCK,1)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_FAST,0)==-EINVAL);
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ assert(covox_ioctl(&i,&f,COVOX_PIO_WINDOW,0)==-EBUSY);
+ assert(!covox_pio_begin()&&iflag); CLI();
+ {unsigned cookie; unsigned char m=master_mask,s=slave_mask;
+  slave_mask|=1;assert(!covox_pio_begin()&&!iflag);slave_mask=s;
+  master_mask|=4;assert(!covox_pio_begin()&&!iflag);master_mask=m;
+  cookie=covox_pio_begin();assert(cookie&&iflag&&master_mask==0xfb&&slave_mask==0xfe);
+  covox_interrupt.ticks+=3;covox_pio_end(cookie);
+  assert(!iflag&&master_mask==m&&slave_mask==s);
+  assert(covox_pio_windows==1&&covox_pio_irqs==3);
+  covox_pio_end(0);assert(!iflag&&master_mask==m&&slave_mask==s);STI();
+ }
+ assert(!covox_close(&i,&f));assert(!covox_open(&i,&g));assert(!covox_pio_opt_in&&!covox_pio_windows&&!covox_pio_irqs);assert(!covox_close(&i,&g));
+ puts("PASS: RTC-only PIO window opt-in, mask and IF restoration, masked IRQ rejection, counters and reopen");
  return 0;}

@@ -1,0 +1,49 @@
+python3 tools/book386/check-isa.py fiwix
+ELF32/i386, Multiboot v1, no unresolved symbols, selected instruction audit passed.
+bash tools/book386/run-host-tests.sh
+PASS test-address
+PASS test-cache-policy
+PASS test-clean-buffers
+PASS: high-rate refill backpressure rejects tiny writes, permits bounded wait and bulk refill
+PASS: generic plus trace rejected in both orders and at start; fast trace lifecycle
+PASS: independent clock/producer stall recovery, sticky fault, EOF and reopen
+PASS: bounded monotonic positions, discard/restart and scalar ioctl limit
+PASS: PIT configuration, RTC isolation, arm cancellation, tail restoration request, and option validation
+PASS: real driver mocked boot, permissions, RTC conflict, IRQ acknowledgment, sample output, EOF and register restoration
+PASS: emergency abort during in-flight copy, sticky fault and reopen
+PASS: RTC-only PIO window opt-in, mask and IF restoration, masked IRQ rejection, counters and reopen
+PASS test-covox-driver
+PASS: streaming WAV header, odd chunk padding, short reads, malformed formats and PCM conversion
+PASS test-covox-wav
+PASS: RTC rates, queue capacity, wraparound, order, underrun silence, EOF and reset
+PASS test-covox
+PASS: probe, absent/OPL2/timeout rejection, timer cleanup, two-bank reset and register validation
+PASS test-opl3
+PASS test-paging
+PASS test-slab
+PASS test-swap-probe
+PASS: fast IRQ8 queue instructions with x86-64 wrapper and mocked I/O; i386 fixture compiled, native ELF32 execution unavailable
+PASS: PIT IRQ0 sample sequence, logical tick division, arm/tail and EOI with x86-64 mocked I/O; i386 fixture compiled
+Testing with actual host Berkeley SoftFloat archive.
+11259 exact fast paths compared with reference arithmetic
+40958 new exact arithmetic cases compared with reference
+benchmark-like 1000 iterations: 2000 page validation calls
+44256 32-bit ALU/general exact fast paths compared with native reference
+50110 new compiled positive exact paths compared with reference
+768 native binary80 arithmetic/status oracle cases passed
+576 native special-value arithmetic/status nan cases passed
+768 native boundary arithmetic/status edge cases passed
+252273 decoder, memory and state checks passed (host mock)
+Testing optional bridge build as well.
+11259 exact fast paths compared with reference arithmetic
+40958 new exact arithmetic cases compared with reference
+benchmark-like 1000 iterations: 2000 page validation calls
+44256 32-bit ALU/general exact fast paths compared with native reference
+50110 new compiled positive exact paths compared with reference
+768 native binary80 arithmetic/status oracle cases passed
+576 native special-value arithmetic/status nan cases passed
+768 native boundary arithmetic/status edge cases passed
+1000 loop iterations: 250 emulation entries (previously 1000)
+256623 decoder, memory and state checks passed (host mock)
+540,658 native differential assertions passed; 32-bit object has no external dependencies.
+PASS software FPU signal snapshot, nested distinct signals, pending status and invalid restore guards

@@ -1,0 +1,14 @@
+#!/bin/sh
+# C7F built-in diagnostics; no manual pasting, no process termination.
+log=/var/tmp/c7f-sysdiag.log
+{
+ echo '=== C7F LIVE DIAGNOSTICS BEGIN ==='; date; uname -a
+ for f in c7diag meminfo loadavg interrupts stat uptime; do echo "=== /proc/$f ==="; cat "/proc/$f"; done
+ echo '=== Process list ==='; ps -axl; ps -ax; ps -e
+ echo '=== Recent kernel messages ==='; dmesg | tail -80
+ echo '=== Swap audit ==='; cat /proc/swapcheck
+ sleep 10; date; cat /proc/c7diag; cat /proc/meminfo
+ echo '=== C7F LIVE DIAGNOSTICS END ==='
+} > "$log" 2>&1
+printf 'Report: %s\n' "$log"
+if [ "$1" = --flush ]; then echo 'Flushing logs...'; sync; echo 'Sync returned'; fi

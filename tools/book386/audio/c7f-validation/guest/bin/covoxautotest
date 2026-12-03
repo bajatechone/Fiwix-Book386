@@ -1,0 +1,50 @@
+#!/bin/bash
+# C7F timing trials. Foreground playback, no polling during measurement.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7f ] || { echo 'Need C7F as root'; exit 2; }
+cd /usr/share/audio || exit 2
+mode=${1:---capture}; case "$mode" in --capture|--endurance|--pressure|--regression) ;; *) echo 'Usage: covoxautotest [--capture|--endurance|--pressure|--regression]'; exit 2;; esac
+log=/var/tmp/c7f-${mode#--}.log; : > "$log"; worker=''
+say(){ printf '%s\n' "$*"; printf '%s\n' "$*" >> "$log"; }
+trap '[ -z "$worker" ] || kill -TERM "$worker" 2>/dev/null; say INTERRUPTED; exit 130' INT TERM
+fail(){ [ -z "$worker" ] || kill -TERM "$worker" 2>/dev/null; say "FAIL: $*"; sync; exit 1; }
+snapshot(){ { date; cat /proc/c7diag; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"; }
+run(){ local name=$1 expected=$2 rc; shift 2; stage=/var/tmp/c7f-$name-stage.log
+ say "=== BEGIN $name ==="; snapshot; say "Stage log: $stage"; sync
+ { time "$@"; } > "$stage" 2>&1; rc=$?
+ cat "$stage"; cat "$stage" >> "$log"; snapshot
+ [ "$rc" = 0 ] || fail "$name exit=$rc"
+ if [ "$expected" != - ]; then
+   grep -qx "Bytes submitted: $expected" "$stage" && grep -qx "Samples played: $expected; underrun samples: 0" "$stage" || fail "$name sample accounting"
+ fi
+ if [ "$name" = rtc-window ]; then grep -Eq '^ATA read windows: [1-9][0-9]*; RTC IRQs serviced inside windows: [0-9]+$' "$stage" || fail 'window never exercised'; fi
+ cat /proc/swapcheck > /var/tmp/c7f-swap-audit.log; cat /var/tmp/c7f-swap-audit.log >> "$log"; grep -q '^SwapAudit: PASS' /var/tmp/c7f-swap-audit.log || fail 'swap audit'; say "PASS: $name"; sync
+}
+say "=== C7F $mode ==="; uname -a >> "$log"
+case "$mode" in
+ --capture)
+  run rtc-raw 196608 covoxplay 8192 c7f-rtc-raw.raw
+  run rtc-live 196608 covoxplay -w c7f-rtc-live.wav
+  run rtc-window 196608 covoxplay -i -w c7f-rtc-window.wav
+  run pit-live 196608 covoxplay -p -w c7f-pit-live.wav
+  run pit22-live 529200 covoxplay -p -r 22050 -w c7f-pit22-live.wav
+  ;;
+ --endurance)
+  read -r bytes crc frames rawbytes rawcrc < c7d-manifest || fail 'missing private WAV manifest'
+  case "$frames" in ''|*[!0-9]*) fail 'bad frame count';; esac
+  run full22 "$((frames/2))" covoxplay -p -r 22050 -l -w goa44k.wav
+  ;;
+ --pressure)
+  swappressure 16 basic > /var/tmp/c7f-pressure-work.log 2>&1 & worker=$!
+  run pressure-audio 737280 covoxplay -p 8192 c7c-long-8192.raw
+  wait "$worker" || fail 'pressure worker'; worker=''; cat /var/tmp/c7f-pressure-work.log >> "$log"
+  grep -q 'PASS: basic paging, every byte verified.' /var/tmp/c7f-pressure-work.log || fail 'pressure verification'
+  ;;
+ --regression)
+  run kernel - kerneltest; grep -q '^=== Finished: 0 failures ===$' /var/tmp/c7f-kernel-stage.log || fail 'kerneltest summary'
+  run rtc-watchdog - covoxrecover
+  run pit-watchdog - covoxrecover -p
+  run pio-lifecycle - covoxtest -i 8192
+  ;;
+esac
+snapshot; cat /proc/swapcheck > /var/tmp/c7f-swap-audit.log; cat /var/tmp/c7f-swap-audit.log >> "$log"; grep -q '^SwapAudit: PASS' /var/tmp/c7f-swap-audit.log || fail 'final swap audit'; say '=== C7F PHASE FINISHED: 0 failures ==='; sync
