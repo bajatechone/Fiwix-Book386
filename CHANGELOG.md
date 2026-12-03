@@ -2,10 +2,16 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
-## C7G — experimental timing tools
+## C7H — experimental build (not yet integrated into the validated kernel)
+
+- Extend restricted ATA read-data interrupt windows to optional PIT playback. Defer logical timer processing during the nested leaf IRQ path.
+- Add nested IRQ/defer counters, nine-mode timing matrix, concurrent CRC check, endurance and paging regression.
+- Host build and mock tests pass; 86Box and physical validation pending. [Build notes](tools/book386/audio/C7H-CHANGES.md).
+
+## C7G — validated diagnostic milestone
 
 - Keep the C7F kernel unchanged. Matched raw/live fixtures at 8192 and 22050 Hz, seven playback modes, energy-envelope host timing with isolated capture fallback.
-- Host fixture byte comparisons, drift/noise/ambiguity simulations and guest runner guards pass. Emulator and physical validation pending.
+- Host fixture byte comparisons, drift/noise/ambiguity simulations and guest runner guards pass. All seven guest tests and host marker trains completed; timing errors remain. [C7G results](tools/book386/audio/C7G-RESULTS.md). Physical validation pending.
 - [C7G changes and test log](tools/book386/audio/c7g-validation/CHANGELOG.md).
 
 ## C7F — 2026-12-02

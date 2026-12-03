@@ -1,6 +1,6 @@
 # C7G — independent audio timing diagnostics
 
-Experimental tooling revision on the exact C7F kernel. No interrupt-handler, paging, playback algorithm or kernel binary change. C7F remains the functionally validated baseline. C7G is host-tested only; guest and physical hardware results are pending.
+Experimental tooling revision on the exact C7F kernel. No interrupt-handler, paging, playback algorithm or kernel binary change. C7F remains the functionally validated baseline. C7G completed all seven guest and host marker-train tests. See [C7G results](../C7G-RESULTS.md); physical hardware validation remains pending.
 
 ## Changes
 
@@ -45,4 +45,4 @@ Upload `covox-c7g-results.txt` and `covox-c7g-capture.wav.analysis.txt` (plus in
 
 ## Build log and limitations
 
-See `HOST-TESTS.txt` for actual host test output. No new kernel was compiled. Matched raw samples were compared with the C7F player under ASan/UBSan; synthetic drift, clipped/noisy signals, missing/extra trains and guest runner guards were exercised. No emulator capture or installer runtime test has yet been performed on C7G. The independent PIT channel 2 instrumentation and further hot-path modifications are deferred until the new host measurements establish where the timing fault lies. This avoids altering the clock used by unrelated speaker/diagnostic functions before the measurement problem is resolved.
+See `HOST-TESTS.txt` for actual host test output. No new kernel was compiled. Matched raw samples were compared with the C7F player under ASan/UBSan; synthetic drift, clipped/noisy signals, missing/extra trains and guest runner guards were exercised. The seven-mode emulator capture completed successfully; an independent installer runtime test was not performed in the build environment. The independent PIT channel 2 instrumentation and further hot-path modifications are deferred until the new host measurements establish where the timing fault lies. This avoids altering the clock used by unrelated speaker/diagnostic functions before the measurement problem is resolved.

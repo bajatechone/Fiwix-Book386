@@ -13,7 +13,7 @@ Target: 40 MHz 386SX, 16 MiB RAM, IDE CompactFlash, VGA, RTL8019AS Ethernet, Yam
 - **Networking:** RTL8019AS/NE2000 ISA Ethernet with lwIP, PnP activation and programmed I/O.
 - **Floating point:** integrated integer-based x87 software emulation for machines without a coprocessor. Hardware 387SX context isolation and exception handling still need work.
 - **FM audio:** native `/dev/opl3` driver, MIDI type 0/1 player, 128-program two-/four-operator FM banks and 47 percussion mappings.
-- **Digital audio:** native `/dev/covox`, interrupt-driven unsigned 8-bit mono PCM, RTC and optional PIT clocks, integer WAV downmix/resampling, volume and dither, bounded buffering and watchdog recovery. 8.192 and 22.05 kHz full-song playback completed in 86Box; actual sound timing/fidelity is still being investigated. Optional RTC-only IDE read interrupt windows reduce guest-observed latency.
+- **Digital audio:** native `/dev/covox`, interrupt-driven unsigned 8-bit mono PCM, RTC and optional PIT clocks, integer WAV downmix/resampling, volume and dither, bounded buffering and watchdog recovery. 8.192 and 22.05 kHz full-song playback completed in 86Box; actual sound timing/fidelity is still being investigated. Optional RTC-only IDE read interrupt windows reduce measured playback timing error under load.
 - **Diagnostics:** kernel and audio regression utilities, emergency keyboard snapshots/abort, `sysdiag`, memory and paging counters.
 
 ## Build
@@ -56,7 +56,7 @@ WAV input is integer PCM, mono/stereo, 8/16-bit; default WAV output is 8192 Hz. 
 
 ## Status and roadmap
 
-The kernel, networking, software FPU, FM MIDI and PCM drivers are implemented. C7F passed the guest regression, endurance and memory-pressure suites. Audio fidelity and clock accuracy remain open; the real machine has not yet been tested. Current limitations include root-only sound devices, no OSS `/dev/dsp` or `/dev/mixer`, no native MP3/tracker decoding, and incomplete native 387SX context support. USB and further peripheral support, a lightweight userland and a complete installable system are future work.
+The kernel, networking, software FPU, FM MIDI and PCM drivers are implemented. C7F passed the guest regression, endurance and memory-pressure suites. C7G completed the independent timing matrix on the same kernel; C7H is an experimental PIT-window build undergoing validation. Audio fidelity and clock accuracy remain open; the real machine has not yet been tested. Current limitations include root-only sound devices, no OSS `/dev/dsp` or `/dev/mixer`, no native MP3/tracker decoding, and incomplete native 387SX context support. USB and further peripheral support, a lightweight userland and a complete installable system are future work.
 
 - [Development changelog](CHANGELOG.md)
 - [Audio status and technical validation](tools/book386/audio/AUDIO-STATUS.md)
