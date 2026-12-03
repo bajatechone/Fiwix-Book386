@@ -212,4 +212,21 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  }
  assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
  puts("PASS: PIT-only PIO mask/IF restoration, ARM/TAIL and masked IRQ rejection, counters");
+ assert(!covox_open(&i,&f));assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(covox_ioctl(&i,&f,COVOX_PIO_WINDOW,3)==-EINVAL);
+ assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,2));
+ assert(covox_write(&i,&f,(const char *)b,3)==3);assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ CLI();assert(!covox_pio_begin_extended());covox_pit_state=COVOX_PIT_PLAY;
+ {unsigned cookie;unsigned char m=master_mask,s=slave_mask;
+  master_mask|=1;assert(!covox_pio_begin_extended()&&!iflag);master_mask=m;
+  cookie=covox_pio_begin_extended();assert(cookie&&iflag&&covox_pio_pit_active&&master_mask==0xfe&&slave_mask==s);
+  assert(!covox_pio_begin_extended());covox_pit_irqs+=9;covox_pio_end(cookie);
+  assert(!iflag&&!covox_pio_pit_active&&master_mask==m&&slave_mask==s);
+  assert(covox_pio_ext_windows==1&&covox_pio_ext_irqs==9&&covox_pio_irqs==9);
+  assert(covox_ioctl(&i,&f,COVOX_PIO_EXT_WINDOWS,0)==1&&covox_ioctl(&i,&f,COVOX_PIO_EXT_IRQS,0)==9);
+  covox_pit_state=COVOX_PIT_TAIL;assert(!covox_pio_begin_extended());STI();
+ }
+ assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
+ assert(!covox_open(&i,&g));assert(!covox_pio_ext_windows&&!covox_pio_ext_irqs);assert(!covox_close(&i,&g));
+ puts("PASS: expanded PIT window, unchanged slave mask, nested IRQ accounting, reset and guards");
  return 0;}

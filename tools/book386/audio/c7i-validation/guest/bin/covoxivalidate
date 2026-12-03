@@ -1,0 +1,58 @@
+#!/bin/bash
+# C7I timing trials. Foreground playback, no polling during measurement.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7i ] || { echo 'Need C7I as root'; exit 2; }
+cd /usr/share/audio || exit 2
+mode=validation
+log=/var/tmp/c7i-validation.log; : > "$log"; worker=''
+say(){ printf '%s\n' "$*"; printf '%s\n' "$*" >> "$log"; }
+trap '[ -z "$worker" ] || kill -TERM "$worker" 2>/dev/null; say INTERRUPTED; exit 130' INT TERM
+fail(){ [ -z "$worker" ] || kill -TERM "$worker" 2>/dev/null; say "FAIL: $*"; sync; exit 1; }
+snapshot(){ { date; cat /proc/c7diag; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"; }
+run(){ local name=$1 expected=$2 rc; shift 2; stage=/var/tmp/c7i-$name-stage.log
+ say "=== BEGIN $name ==="; snapshot; say "Stage log: $stage"; sync
+ { time "$@"; } > "$stage" 2>&1; rc=$?
+ cat "$stage"; cat "$stage" >> "$log"; snapshot
+ [ "$rc" = 0 ] || fail "$name exit=$rc"
+ if [ "$expected" != - ]; then
+   grep -qx "Bytes submitted: $expected" "$stage" && grep -qx "Samples played: $expected; underrun samples: 0" "$stage" || fail "$name sample accounting"
+ fi
+ if [ "$name" = full22 ]; then grep -Eq '^ATA read windows: [1-9][0-9]*; PIT IRQs serviced inside windows: [1-9][0-9]*$' "$stage" || fail 'PIT window never exercised'; grep -Eq '^Expanded ATA windows: [1-9][0-9]*; IRQs serviced: [1-9][0-9]*$' "$stage" || fail 'expanded windows never exercised'; fi
+ cat /proc/swapcheck > /var/tmp/c7i-swap-audit.log; cat /var/tmp/c7i-swap-audit.log >> "$log"; grep -q '^SwapAudit: PASS' /var/tmp/c7i-swap-audit.log || fail 'swap audit'; say "PASS: $name"; sync
+}
+say "=== C7I $mode ==="; uname -a >> "$log"
+read -r bytes crc frames rawbytes rawcrc < c7d-manifest || fail 'missing private WAV manifest'
+case "$frames" in ''|*[!0-9]*) fail 'bad frame count';; esac
+run full22 "$((frames/2))" covoxplay -p -a -r 22050 -l -w goa44k.wav
+# Verify independent CRC of the same fixture while optimized audio is active.
+read -r length expected < c7i-crc-manifest || fail 'missing fixture manifest'
+# Start PCM before CRC so the read is performed while the player runs.
+say '=== BEGIN concurrent CRC/audio ==='; snapshot; sync
+covoxplay -p -a 8192 c7c-long-8192.raw > /var/tmp/c7i-crc-audio-stage.log 2>&1 & worker=$!
+sleep 2
+kill -0 "$worker" 2>/dev/null || fail 'audio stopped before CRC read'
+c7read c7g-reference.wav > /var/tmp/c7i-crc-stage.log 2>&1 || fail 'CRC reader'
+kill -0 "$worker" 2>/dev/null || fail 'audio stopped before CRC verification finished'
+wait "$worker" || fail 'CRC audio'; worker=''
+cat /var/tmp/c7i-crc-audio-stage.log >> "$log"
+grep -qx 'Bytes submitted: 737280' /var/tmp/c7i-crc-audio-stage.log && grep -qx 'Samples played: 737280; underrun samples: 0' /var/tmp/c7i-crc-audio-stage.log || fail 'CRC audio accounting'
+grep -Eq '^ATA read windows: [1-9][0-9]*; PIT IRQs serviced inside windows: [1-9][0-9]*$' /var/tmp/c7i-crc-audio-stage.log || fail 'CRC audio window not exercised'
+grep -qx "READ total=$length" /var/tmp/c7i-crc-stage.log && grep -qx "CRC32 decimal=$expected" /var/tmp/c7i-crc-stage.log || fail 'CRC mismatch'
+say 'PASS: concurrent disk read CRC32'; cat /var/tmp/c7i-crc-stage.log >> "$log"
+# Retest real paging separately from CRC, while nested PIT audio runs.
+pages_before=$(awk '/^SwapPagesOut:/ {print $2}' /proc/meminfo)
+case "$pages_before" in ''|*[!0-9]*) fail 'missing initial paging counter';; esac
+swappressure 16 basic > /var/tmp/c7i-pressure-work.log 2>&1 & worker=$!
+run pressure-audio 737280 covoxplay -p -a 8192 c7c-long-8192.raw
+wait "$worker" || fail 'pressure worker'; worker=''; cat /var/tmp/c7i-pressure-work.log >> "$log"
+grep -q 'PASS: basic paging, every byte verified.' /var/tmp/c7i-pressure-work.log || fail 'pressure verification'
+pages_after=$(awk '/^SwapPagesOut:/ {print $2}' /proc/meminfo)
+case "$pages_after" in ''|*[!0-9]*) fail 'missing final paging counter';; esac
+[ "$pages_after" -gt "$pages_before" ] || fail 'no actual page-outs during pressure test'
+say "PASS: pressure page-outs delta=$((pages_after-pages_before))"
+run kernel - kerneltest; grep -q '^=== Finished: 0 failures ===$' /var/tmp/c7i-kernel-stage.log || fail 'kerneltest summary'
+run rtc-watchdog - covoxrecover
+run pit-watchdog - covoxrecover -p
+run pio-lifecycle - covoxtest -a 8192
+run pit-lifecycle - covoxtest -p -a 8192
+snapshot; cat /proc/swapcheck > /var/tmp/c7i-swap-audit.log; cat /var/tmp/c7i-swap-audit.log >> "$log"; grep -q '^SwapAudit: PASS' /var/tmp/c7i-swap-audit.log || fail 'final swap audit'; say '=== C7I PHASE FINISHED: 0 failures ==='; sync

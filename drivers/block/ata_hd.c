@@ -177,6 +177,7 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
 {
 	struct ata_drv *drive;
 	int status;
+    unsigned int window;
 
 	drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
 
@@ -188,8 +189,10 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
 		}
 	}
 
+	window = ide->irq_timeout ? 0 : covox_pio_begin_extended();
 	status = ata_wait_nobusy(ide);
 	if(status & ATA_STAT_ERR) {
+        covox_pio_end(window);
 		printk("WARNING: %s(): %s: error on hard disk dev %d,%d during read.\n", __FUNCTION__, drive->dev_name, MAJOR(xd->dev), MINOR(xd->dev));
 		printk("\tstatus=0x%x ", status);
 		ata_error(ide, status);
@@ -198,7 +201,7 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
 		return -EIO;
 	}
 	{
-        unsigned int window = ide->irq_timeout ? 0 : covox_pio_begin();
+        if(!window && !ide->irq_timeout) window = covox_pio_begin();
         drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer, xd->datalen / drive->xfer.copy_raw_factor);
         covox_pio_end(window);
     }

@@ -45,6 +45,8 @@
 #define COVOX_PIO_WINDOWS 0x4318
 #define COVOX_PIO_IRQS 0x4319
 #define COVOX_PIT_DEFERRED 0x431a
+#define COVOX_PIO_EXT_WINDOWS 0x431b
+#define COVOX_PIO_EXT_IRQS 0x431c
 #define COVOX_FAULT_CLOCK 1
 #define COVOX_FAULT_STARVED 2
 #define COVOX_FAULT_EMERGENCY 3
@@ -55,6 +57,7 @@
 #ifndef ASM_FILE
 extern unsigned int covox_pit_state, covox_pit_phase, covox_pit_divisor;
 unsigned int covox_pio_begin(void);
+unsigned int covox_pio_begin_extended(void);
 void covox_pio_end(unsigned int);
 void covox_init(void);
 void covox_timer_tick(void);

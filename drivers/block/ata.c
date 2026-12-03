@@ -6,6 +6,7 @@
  */
 
 #include <fiwix/asm.h>
+#include <fiwix/covox.h>
 #include <fiwix/ata.h>
 #include <fiwix/ata_pci.h>
 #include <fiwix/ata_hd.h>
@@ -765,7 +766,7 @@ void ata_end_request(struct ide *ide)
 	}
 }
 
-int ata_select_drv(struct ide *ide, int drive, int mode, unsigned char lba28_head)
+static int ata_select_drv_poll(struct ide *ide, int drive, int mode, unsigned char lba28_head)
 {
 	int n, status;
 
@@ -793,6 +794,15 @@ int ata_select_drv(struct ide *ide, int drive, int mode, unsigned char lba28_hea
 	}
 
 	return status;
+}
+
+/* Pure PIO polling only; no scheduler, error logging or queue changes. */
+int ata_select_drv(struct ide *ide, int drive, int mode, unsigned char lba28_head)
+{
+    unsigned int window = ide->irq_timeout ? 0 : covox_pio_begin_extended();
+    int status = ata_select_drv_poll(ide, drive, mode, lba28_head);
+    covox_pio_end(window);
+    return status;
 }
 
 struct ide *get_ide_controller(__dev_t dev)

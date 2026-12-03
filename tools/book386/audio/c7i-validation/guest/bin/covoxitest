@@ -1,0 +1,42 @@
+#!/bin/bash
+# C7I timing matrix. No background polling.
+set -o pipefail
+[ "$(id -u)" = 0 ] && [ "$(cat /var/tmp/perf-build-label)" = v047-covox-c7i ] || { echo 'Need C7I kernel as root'; exit 2; }
+cd /usr/share/audio || exit 2
+mode=${1:-all}; case "$mode" in all|rtc-window|rtc-expanded|pit-window|pit-expanded|pit22-window|pit22-expanded|pit-cached|pit22-cached|pit22-raw-cached) ;; *) echo "Usage: covoxitest [all|rtc-window|rtc-expanded|pit-window|pit-expanded|pit22-window|pit22-expanded|pit-cached|pit22-cached|pit22-raw-cached]"; exit 2;; esac
+log=/var/tmp/c7i-$mode.log; : > "$log"
+say(){ printf '%s\n' "$*" | tee -a "$log"; }
+trap 'say INTERRUPTED; exit 130' INT TERM
+run(){ local name=$1 rate=$2; shift 2; local stage=/var/tmp/c7i-$name-stage.log; say "BEGIN $name";
+ case "$name" in *-cached) local last="${@: -1}"; cat "$last" >/dev/null || { say 'FAIL: cache prefill'; exit 1; };; esac
+ local ide_before ide_after
+ ide_before=$(awk '/ide0$/ {print $2}' /proc/interrupts)
+ { date; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"; sync
+ { time covoxplay "$@"; } > "$stage" 2>&1; local rc=$?; cat "$stage" | tee -a "$log"
+ [ "$rc" = 0 ] && grep -qx "Bytes submitted: $((16*rate))" "$stage" && grep -qx "Samples played: $((16*rate)); underrun samples: 0" "$stage" || { say "FAIL: $name accounting or exit"; sync; exit 1; }
+ case "$name" in *-window|*-expanded)
+   grep -Eq '^ATA read windows: [1-9][0-9]*; (RTC|PIT) IRQs serviced inside windows: [1-9][0-9]*$' "$stage" || { say 'FAIL: no nested IRQ evidence; window trial inconclusive'; sync; exit 1; }
+   case "$name" in pit*) grep -Eq '^PIT deferred tick-due IRQ entries: [0-9]+$' "$stage" || { say 'FAIL: missing PIT defer counter'; sync; exit 1; };; esac;; esac
+ case "$name" in *-expanded) grep -Eq '^Expanded ATA windows: [1-9][0-9]*; IRQs serviced: [1-9][0-9]*$' "$stage" || { say 'FAIL: expanded path not exercised'; sync; exit 1; };; esac
+ ide_after=$(awk '/ide0$/ {print $2}' /proc/interrupts)
+ if [[ "$ide_before" =~ ^[0-9]+$ && "$ide_after" =~ ^[0-9]+$ ]]; then say "IDE IRQ delta (playback + logging): $((ide_after-ide_before))"; else say 'IDE IRQ delta unavailable'; fi
+ { date; cat /proc/meminfo; cat /proc/interrupts; } >> "$log"
+ cat /proc/swapcheck > /var/tmp/c7i-swap-audit.log; cat /var/tmp/c7i-swap-audit.log >> "$log"
+ grep -q '^SwapAudit: PASS' /var/tmp/c7i-swap-audit.log || { say 'FAIL: swap audit'; sync; exit 1; }; say "PASS: $name"; sync
+}
+for trial in rtc-window rtc-expanded pit-window pit-expanded pit22-window pit22-expanded pit-cached pit22-cached pit22-raw-cached; do
+ [ "$mode" = all ] || [ "$mode" = "$trial" ] || continue
+ case "$trial" in
+ rtc-window) run "$trial" 8192 -i -w c7g-rtc-window.wav;;
+ rtc-expanded) run "$trial" 8192 -a -w c7g-rtc-expanded.wav;;
+ pit-window) run "$trial" 8192 -p -i -w c7g-pit-window.wav;;
+ pit-expanded) run "$trial" 8192 -p -a -w c7g-pit-expanded.wav;;
+ pit22-window) run "$trial" 22050 -p -i -r 22050 -w c7g-pit22-window.wav;;
+ pit22-expanded) run "$trial" 22050 -p -a -r 22050 -w c7g-pit22-expanded.wav;;
+ pit-cached) run "$trial" 8192 -p -w c7g-pit-cached.wav;;
+ pit22-cached) run "$trial" 22050 -p -r 22050 -w c7g-pit22-cached.wav;;
+ pit22-raw-cached) run "$trial" 22050 -p 22050 c7g-22050.raw;;
+ esac
+ [ "$mode" != all ] || sleep 6
+done
+say 'C7I COMPLETE'; sync
