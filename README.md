@@ -31,7 +31,7 @@ The build creates `fiwix` (the kernel), `System.map.gz` (for diagnostics), and c
 
 ## Install into a FiwixOS image
 
-Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put the new `fiwix` and `System.map.gz` where the image already stores the kernel. On the test image that is the first partition, which FiwixOS mounts as `/boot`. Keep its boot menu, root disk setting and disk geometry. Put `ossplay` and `covoxplay` in `/usr/bin` on the root partition.
+Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put the new `fiwix` and `System.map.gz` where the image already stores the kernel. On the test image that is the first partition, which FiwixOS mounts as `/boot`. Keep its boot menu, root disk setting and disk geometry. Copy `ossplay`, `covoxplay`, and `midiplay` from `build/book386-tests/bin/` into `/usr/bin` on the root partition. Keep all three files executable.
 
 ## Run in 86Box
 
