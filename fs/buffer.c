@@ -653,6 +653,28 @@ void invalidate_buffers(__dev_t dev)
 	/* FIXME: invalidate_pages(dev); */
 }
 
+/* Reject pending writes or in-flight users before dropping cache aliases. */
+int invalidate_matching_buffers(int (*matches)(const struct buffer *))
+{
+    unsigned int flags;
+    struct buffer *buf;
+    SAVE_FLAGS(flags); CLI();
+    for(buf = buffer_table; buf; buf = buf->next) {
+        if((buf->flags & (BUFFER_LOCKED | BUFFER_DIRTY)) && matches(buf)) {
+            RESTORE_FLAGS(flags);
+            return -EBUSY;
+        }
+    }
+    for(buf = buffer_table; buf; buf = buf->next) {
+        if((buf->flags & BUFFER_VALID) && matches(buf)) {
+            remove_from_hash(buf);
+            buf->flags &= ~BUFFER_VALID;
+        }
+    }
+    RESTORE_FLAGS(flags);
+    return 0;
+}
+
 static int reclaim_siblings(struct buffer *buf)
 {
 	struct buffer *orig, *first, *tmp;

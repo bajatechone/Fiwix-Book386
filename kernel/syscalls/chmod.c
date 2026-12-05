@@ -35,6 +35,11 @@ int sys_chmod(const char *filename, __mode_t mode)
 		return errno;
 	}
 
+	if(perf_swap_file_busy(i)) {
+		iput(i);
+		free_name(tmp_name);
+		return -EBUSY;
+	}
 	if(IS_RDONLY_FS(i)) {
 		iput(i);
 		free_name(tmp_name);

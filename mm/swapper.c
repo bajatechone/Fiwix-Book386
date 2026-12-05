@@ -35,6 +35,7 @@
 
 #include <fiwix/mman.h>
 #include <fiwix/errno.h>
+#include <fiwix/stat.h>
 #include "swap-probe.inc"
 #include "swap-paging.inc"
 

@@ -35,6 +35,11 @@ int sys_chown(const char *filename, __uid_t owner, __gid_t group)
 		return errno;
 	}
 
+	if(perf_swap_file_busy(i)) {
+		iput(i);
+		free_name(tmp_name);
+		return -EBUSY;
+	}
 	if(IS_RDONLY_FS(i)) {
 		iput(i);
 		free_name(tmp_name);

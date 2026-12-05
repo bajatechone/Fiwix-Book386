@@ -352,6 +352,7 @@ int ext2_link(struct inode *i_old, struct inode *dir_new, char *name)
 	char c;
 	int n;
 
+	if(perf_swap_file_busy(i_old)) return -EBUSY;
 	inode_lock(i_old);
 	inode_lock(dir_new);
 
@@ -393,6 +394,7 @@ int ext2_unlink(struct inode *dir, struct inode *i, char *name)
 	struct buffer *buf;
 	struct ext2_dir_entry_2 *d;
 
+	if(perf_swap_file_busy(i)) return -EBUSY;
 	inode_lock(dir);
 	inode_lock(i);
 
@@ -791,6 +793,7 @@ int ext2_rename(struct inode *i_old, struct inode *dir_old, struct inode *i_new,
 	char c;
 	int n, errno;
 
+	if(perf_swap_file_busy(i_old) || perf_swap_file_busy(i_new)) return -EBUSY;
 	errno = 0;
 
 	if(is_subdir(dir_new, i_old)) {

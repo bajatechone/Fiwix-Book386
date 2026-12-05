@@ -151,6 +151,9 @@ int ext2_remount_fs(struct superblock *sb, int flags)
 	struct buffer *buf;
 	struct ext2_super_block *ext2sb;
 
+	if((flags & MS_RDONLY) && perf_swap_file_disk(sb->dev)) {
+		return -EBUSY;
+	}
 	if((flags & MS_RDONLY) == (sb->flags & MS_RDONLY)) {
 		return 0;
 	}

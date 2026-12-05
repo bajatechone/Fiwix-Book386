@@ -6,7 +6,10 @@ Fiwix-Book386 adapts Fiwix, a small Unix-like operating system by Jordi Sanfeliu
 
 ## What it can do
 
-- Run a text console on a 386SX with 16 MiB of RAM and no math coprocessor. The earlier C7P work tested reading data from IDE storage and using disk space when RAM fills up. [C7P results](tools/book386/audio/C7P-RESULTS.md)
+- Run a text console on a 386SX with 16 MiB of RAM. The kernel handles floating-point math in software, so a math coprocessor is optional.
+- Run programs that use the 486 `CMPXCHG` instruction. The kernel emulates it on the 386 so musl's locking code can run without an illegal-instruction error from that instruction.
+- Use `/swapfile` on the main disk when RAM fills up. Fiwix finds the disk space set aside for the file when it turns swap on, then uses that space directly. A separate swap partition or drive is optional.
+- Use wired networking through the Book386's Realtek RTL8019AS Ethernet adapter on models that have it.
 - Play MIDI through OPL3 and digital audio through a Covox-compatible sound device. [Sound tools](tools/book386/audio/README.md)
 - Let an Open Sound System (OSS) player send uncompressed audio through `/dev/dsp` and adjust playback volume through `/dev/mixer`. The driver accepts 8-bit unsigned or 16-bit signed little-endian audio, mono or stereo, at input rates from 8 to 48 kHz. It converts that input to 8-bit mono at 8,192 samples per second for the default Covox output.
 
@@ -104,7 +107,7 @@ midi = 0
 
 The Book386 has a 40 MHz 386SX, 16 MiB of RAM, VGA, and an IDE CompactFlash drive. The intended setup is a bootable FiwixOS installation on a spare card with this kernel and the same console tools. Enable the built-in Covox registers on models that have them. The vendor's guide lists **Fn+6** as the toggle. For an external Covox-compatible adapter, use a parallel port whose data address is `0x278`. The driver sends one byte per sample to that address, where the sound board converts it to analog audio. [Book386 manual](https://www.8086cpu.com/static/upload/file/20260727/1785134353245479.pdf) · [Book386 sound board](https://www.8086cpu.com/lm6/112.html)
 
-**Booting from CompactFlash, sound output and timing on a physical Book386 still need hardware testing.** The published measurements are from 86Box.
+**Booting from CompactFlash, networking, and audio on a physical Book386 still need hardware testing.** The published measurements are from 86Box.
 
 ## License
 

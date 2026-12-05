@@ -11,6 +11,8 @@ OBJS = bios_map.o buddy_low.o memory.o page.o alloc.o fault.o mmap.o swapper.o
 
 all:	$(OBJS)
 
+swapper.o: swap-file.inc swap-paging.inc swap-probe.inc swap-slots.inc swap-audit.inc
+
 clean:
 	rm -f *.o
 

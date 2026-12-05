@@ -6,14 +6,14 @@
 #define PERF_SWAP_KIB 65536U
 #define PERF_SWAP_MAGIC "FIWIX-SWAP-PAGING-V042-64M-9d86b8e1"
 int perf_swap_probe_status; /* 0 absent, 1 passed, -1 error, 2 wrong marker */
-static int perf_swap_page_io(struct device *d, unsigned int block, char *data, int write)
+static int perf_swap_disk_io(struct device *d, unsigned int dev, unsigned int block, int bytes, char *data, int write)
 {
     struct blk_request req;
     struct buffer buf;
     unsigned int flags;
     int result;
     memset_b(&req, 0, sizeof(req)); memset_b(&buf, 0, sizeof(buf));
-    buf.dev = PERF_SWAP_DEV; buf.block = block; buf.size = PAGE_SIZE; buf.data = data;
+    buf.dev = dev; buf.block = block; buf.size = bytes; buf.data = data;
     req.dev = buf.dev; req.block = buf.block; req.size = buf.size;
     req.device = d; req.buffer = &buf;
     req.fn = write ? d->ops->write_block : d->ops->read_block;
@@ -24,7 +24,11 @@ static int perf_swap_page_io(struct device *d, unsigned int block, char *data, i
     while(req.status != BR_COMPLETED) sleep(&req, PROC_UNINTERRUPTIBLE);
     result = req.errno;
     RESTORE_FLAGS(flags);
-    return result == PAGE_SIZE ? 0 : -1;
+    return result == bytes ? 0 : -1;
+}
+static int perf_swap_page_io(struct device *d, unsigned int block, char *data, int write)
+{
+    return perf_swap_disk_io(d, PERF_SWAP_DEV, block, PAGE_SIZE, data, write);
 }
 static unsigned int perf_swap_pattern(unsigned int block, unsigned int word)
 {

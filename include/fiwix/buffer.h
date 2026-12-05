@@ -50,6 +50,7 @@ void bwrite(struct buffer *);
 void brelse(struct buffer *);
 void sync_buffers(__dev_t);
 void invalidate_buffers(__dev_t);
+int invalidate_matching_buffers(int (*matches)(const struct buffer *));
 int reclaim_buffers(void);
 unsigned int perf_clean_buffer_pages(void);
 void perf_reclaim_clean_buffers(unsigned int);

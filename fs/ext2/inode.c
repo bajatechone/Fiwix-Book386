@@ -426,6 +426,7 @@ int ext2_truncate(struct inode *i, __off_t length)
 	struct buffer *buf;
 	int n, retval, blksize;
 
+	if(perf_swap_file_busy(i)) return -EBUSY;
 	blksize = i->sb->s_blocksize;
 	block = length >> EXT2_BLOCK_SIZE_BITS(i->sb);
 

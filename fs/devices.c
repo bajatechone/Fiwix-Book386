@@ -277,6 +277,7 @@ int blk_dev_read(struct inode *i, struct fd *f, char *buffer, __size_t count)
 	struct device *d;
 	int retval;
 
+	if(perf_swap_file_disk(i->rdev)) return -EBUSY;
 	if(!(d = get_device(BLK_DEV, i->rdev))) {
 		return -ENXIO;
 	}
@@ -331,6 +332,7 @@ int blk_dev_write(struct inode *i, struct fd *f, const char *buffer, __size_t co
 	struct device *d;
 	int retval;
 
+	if(perf_swap_file_disk(i->rdev)) return -EBUSY;
 	if(!(d = get_device(BLK_DEV, i->rdev))) {
 		return -ENXIO;
 	}

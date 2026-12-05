@@ -63,6 +63,7 @@ struct fs_operations ext2_file_ops = {
 
 int ext2_file_open(struct inode *i, struct fd *f)
 {
+	if(perf_swap_file_busy(i)) return -EBUSY;
 	f->offset = 0;
 	if(f->flags & O_TRUNC) {
 		i->i_size = 0;

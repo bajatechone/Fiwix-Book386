@@ -10,7 +10,9 @@ pre=/var/tmp/swapcheck-before.$$; post=/var/tmp/swapcheck-after.$$
 trap 'rm -f "$pre" "$post"' EXIT
 { echo "=== V047 anonymous swap pressure: $mb MiB ($mode) ==="; date; uname -a; cat /proc/meminfo; } > "$log"
 sync
-if [ "$(get SwapTotal)" != 65520 ] || [ "$(get SwapTransportProbe)" != 1 ]; then echo 'STOP: experimental paging disk not active' | tee -a "$log"; exit 2; fi
+swap_path=/dev/hdb1
+if [ "$(get SwapBacking)" = file ]; then swap_path=/swapfile; fi
+if [ "$(get SwapTotal)" != 65520 ] || { [ "$swap_path" = /dev/hdb1 ] && [ "$(get SwapTransportProbe)" != 1 ]; }; then echo 'STOP: experimental paging disk not active' | tee -a "$log"; exit 2; fi
 if ! audit "$pre"; then cat "$pre" | tee -a "$log"; echo 'STOP: initial audit not clean' | tee -a "$log"; exit 4; fi
 { echo '=== Ownership before ==='; cat "$pre"; } >> "$log"
 before_remote=$(get SwapRemotePagesOut); before_out=$(get SwapPagesOut); before_in=$(get SwapPagesIn); before_free=$(get SwapFree); before_err=$(get SwapIOErrors)
@@ -39,7 +41,7 @@ after_remote=$(get SwapRemotePagesOut); after_out=$(get SwapPagesOut); after_in=
  else echo "PASS: $mode paging, data verified and exact swap ownership audit clean"; fi
  # The separate drain mode exercises live pages; this toggles empty swap.
  if [ "$mode" != drain ] && [ "$rc" -eq 0 ] && [ "$(get SwapFree)" = 65520 ]; then
-  swapctl off && [ "$(get SwapTotal)" = 0 ] && swapctl on && [ "$(get SwapFree)" = 65520 ] || rc=6
+  swapctl off "$swap_path" && [ "$(get SwapTotal)" = 0 ] && swapctl on "$swap_path" && [ "$(get SwapFree)" = 65520 ] || rc=6
  fi
  echo "=== Finished: exit=$rc ==="; dmesg | tail -n 80
 } >> "$log" 2>&1

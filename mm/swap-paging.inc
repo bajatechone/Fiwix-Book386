@@ -3,6 +3,17 @@
  * that it still belongs to the same address space. */
 #include "swap-slots.inc"
 static struct device *swap_device;
+#ifndef NATIVE_TEST
+#include "swap-file.inc"
+#endif
+
+static int swap_slot_io(struct device *d, unsigned int slot, char *data, int write)
+{
+#ifndef NATIVE_TEST
+    if(swap_inode) return swap_file_io(d, slot, data, write);
+#endif
+    return perf_swap_page_io(d, slot, data, write);
+}
 static unsigned int swap_enabled, swap_outs, swap_ins, swap_errors, swap_transition;
 static unsigned int swap_cursor, swap_reclaim_calls, swap_reclaim_empty;
 static unsigned int swap_pending, swap_exit_purged;
@@ -32,11 +43,10 @@ unsigned int perf_swap_reads(void) { return swap_ins; }
 unsigned int perf_swap_writes(void) { return swap_outs; }
 unsigned int perf_swap_errors(void) { return swap_errors; }
 
-static void perf_swap_enable(void)
+static void swap_enable_device(struct device *device)
 {
     unsigned int i;
-    if(perf_swap_probe_status!=1) return;
-    swap_device=get_device(BLK_DEV,PERF_SWAP_DEV);
+    swap_device=device;
     if(!swap_device) return;
     for(i=0;i<4;i++) {
         swap_refs[i]=(unsigned char *)kmalloc(PAGE_SIZE);
@@ -50,6 +60,12 @@ static void perf_swap_enable(void)
     }
     swap_enabled=1;
     printk("perf: experimental swap active (%u KiB, 16 KiB metadata; private anonymous safe-point reclaim)\n",PERF_SWAP_USABLE*4);
+}
+
+static void perf_swap_enable(void)
+{
+    if(perf_swap_probe_status == 1)
+        swap_enable_device(get_device(BLK_DEV, PERF_SWAP_DEV));
 }
 
 void perf_swap_put(unsigned int entry)
@@ -128,7 +144,7 @@ static int swap_restore(struct proc *owner, unsigned int addr, struct vma *vma)
     if(!physical)
         result=-ENOMEM;
     else
-        result=perf_swap_page_io(swap_device, slot, (char *)physical, 0) ? -EIO : 0;
+        result=swap_slot_io(swap_device, slot, (char *)physical, 0) ? -EIO : 0;
 
     SAVE_FLAGS(flags); CLI();
     if(result==-EIO)
@@ -208,7 +224,7 @@ static int swap_evict_owner(struct proc *owner,unsigned int *pte,unsigned int en
     if(slot) ++swap_pending;
     RESTORE_FLAGS(flags);
     if(!slot) return 0;
-    if(perf_swap_page_io(swap_device,slot,(char *)P2V(pa),1)) {
+    if(swap_slot_io(swap_device,slot,(char *)P2V(pa),1)) {
         SAVE_FLAGS(flags); CLI(); swap_drop(slot); --swap_pending; swap_errors++; RESTORE_FLAGS(flags);
         return -1;
     }
@@ -387,27 +403,43 @@ static int swap_drain_owner(__pid_t pid, unsigned int cr3)
     }
     return 0;
 }
-/* Restricted ABI: dedicated boot-validated scratch partition only. */
+/* One active backing store, selected by the caller. */
 static int swap_path(const char *path)
 {
     char *name; int r=malloc_name(path,&name);
     if(r) return r;
     r=strcmp(name,"/dev/hdb1") ? -EINVAL : 0;
+#ifndef NATIVE_TEST
+    if(!strcmp(name, SWAP_FILE_PATH)) r = 1;
+#endif
     kfree((unsigned int)name); return r;
 }
 int sys_swapon(const char *path,int options)
 {
-    unsigned int flags; int r;
+    unsigned int flags; int r, file;
     if(!IS_SUPERUSER) return -EPERM;
     if(options) return -EINVAL;
-    if((r=swap_path(path))) return r;
+    if((file=swap_path(path)) < 0) return file;
     SAVE_FLAGS(flags); CLI();
     if(swap_enabled || swap_transition) { RESTORE_FLAGS(flags); return -EBUSY; }
-    if(perf_swap_probe_status!=1) { RESTORE_FLAGS(flags); return -ENODEV; }
+    if(!file && perf_swap_probe_status!=1) { RESTORE_FLAGS(flags); return -ENODEV; }
     swap_transition=1; RESTORE_FLAGS(flags);
-    perf_swap_enable();
+    r = 0;
+#ifndef NATIVE_TEST
+    if(file) {
+        struct device *device;
+        char filename[] = SWAP_FILE_PATH;
+        r = swap_file_prepare(&device, filename);
+        if(!r) {
+            swap_enable_device(device);
+            if(!swap_enabled) swap_file_release();
+        }
+        if(swap_enabled) printk("swap: /swapfile active (%u extents)\n", swap_extents);
+    } else
+#endif
+        perf_swap_enable();
     SAVE_FLAGS(flags); CLI(); swap_transition=0; RESTORE_FLAGS(flags);
-    return swap_enabled ? 0 : -ENOMEM;
+    return r ? r : swap_enabled ? 0 : -ENOMEM;
 }
 int sys_swapoff(const char *path)
 {
@@ -418,7 +450,7 @@ int sys_swapoff(const char *path)
 
     if(!IS_SUPERUSER)
         return -EPERM;
-    if((result=swap_path(path)))
+    if((result=swap_path(path)) < 0)
         return result;
     SAVE_FLAGS(flags); CLI();
     if(swap_transition || swap_pending) {
@@ -430,6 +462,12 @@ int sys_swapoff(const char *path)
         RESTORE_FLAGS(flags);
         return -EINVAL;
     }
+#ifndef NATIVE_TEST
+    if((result == 1) != (swap_inode != NULL)) {
+        RESTORE_FLAGS(flags);
+        return -EINVAL;
+    }
+#endif
     swap_transition=1;
     RESTORE_FLAGS(flags);
 
@@ -470,6 +508,10 @@ int sys_swapoff(const char *path)
         kfree((unsigned int)swap_refs[i]);
         swap_refs[i]=0;
     }
+#ifndef NATIVE_TEST
+    swap_file_release();
+#endif
+    swap_device=0;
     SAVE_FLAGS(flags); CLI();
     swap_transition=0;
     RESTORE_FLAGS(flags);

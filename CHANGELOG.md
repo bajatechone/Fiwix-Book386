@@ -2,6 +2,12 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C8 — swap on the main disk
+
+- Fiwix can use a reserved 64 MiB `/swapfile` on the ext2 root partition. It keeps track of the file's disk blocks at activation and uses them directly when it needs to move data out of RAM. The existing swap partition option still works.
+- On a one-disk 86Box setup, a 16 MiB test verified every byte after 2,794 page-outs and 1,398 page-ins with zero swap I/O errors. Swapoff restored six live pages. The offline filesystem check passed, and a follow-up boot confirmed clean shutdown.
+- File swap starts when the image runs `swapctl on /swapfile` after root becomes writable. Guest shutdown can run `swapctl off /swapfile` before making root read-only. Physical CF timing and playback with file swap remain open.
+
 ## C8 — OSS playback on the main branch
 
 - The default 8,192 Hz sound output now keeps up with 44.1 kHz stereo playback in the tested 86Box console. The faster conversion produces identical audio samples.

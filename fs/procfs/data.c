@@ -331,6 +331,8 @@ int data_proc_meminfo(char *buffer, __pid_t pid)
         perf_buffer_slab_stats(&pages, &objects);
         size += sprintk(buffer + size, "BufferDescriptorPages: %d kB\n", pages << 2);
         size += sprintk(buffer + size, "BufferDescriptorObjects: %d\n", objects);
+        size += sprintk(buffer + size, "SwapBacking: %s\n",
+                         !perf_swap_total() ? "off" : perf_swap_uses_file() ? "file" : "partition");
         size += sprintk(buffer + size, "SwapTransportProbe: %d\n", perf_swap_probe_status);
         size += sprintk(buffer + size, "CleanBuffersReclaimable: %d kB\n", clean << 2);
         size += sprintk(buffer + size, "MemAvailableEstimate: %d kB\n", (kstat.free_pages + clean) << 2);

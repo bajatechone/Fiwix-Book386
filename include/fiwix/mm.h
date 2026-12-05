@@ -117,6 +117,7 @@ void mm_stats(void);
 /* swapper.c */
 int kswapd(void);
 extern int perf_swap_probe_status;
+int perf_swap_uses_file(void);
 #define PERF_SWAP_PTE 0x400U
 #define PERF_PTE_SWAPPED(e) (((e) & (PAGE_PRESENT|PERF_SWAP_PTE)) == PERF_SWAP_PTE)
 unsigned int perf_swap_total(void);

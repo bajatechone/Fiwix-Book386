@@ -196,6 +196,8 @@ extern void minix_bfree(struct superblock *, int);
 /* fs_ext2.h prototypes */
 extern struct fs_operations ext2_ops;
 extern struct fs_operations ext2_file_ops;
+int perf_swap_file_busy(const struct inode *);
+int perf_swap_file_disk(__dev_t);
 extern struct fs_operations ext2_dir_ops;
 extern struct fs_operations ext2_symlink_ops;
 extern int ext2_balloc(struct superblock *);
