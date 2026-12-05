@@ -2,6 +2,12 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C8 — OSS playback preview
+
+- Add `/dev/dsp` and an optional higher-rate `/dev/dsp1` for OSS PCM playback. Accept 8-bit or 16-bit mono or stereo, then convert to the Covox format using integer arithmetic and the existing playback queue.
+- Add `/dev/mixer` PCM gain, bounded writes, and startup buffering. The host tests cover conversion, split frames, queue wrap, and gain.
+- The 22.05 kHz path passed the emulator playback test with all 352,800 samples and zero underruns. The 8,192 Hz default still underruns under combined disk and CPU load. Native Covox playback, disk CRC and 16 MiB paging passed. [C8 results](tools/book386/audio/C8-RESULTS.md).
+
 ## C7P — fixed deadlines for paired IDE reads
 
 - Give each sector of an eligible primary IDE pair its own one-second deadline, checked by the normal kernel timer. Arming the deadline takes a few state updates and recovery can still pick up a sector that is ready after a missed interrupt.

@@ -15,7 +15,7 @@ mkdir -p -- "$output"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-for name in iopermtest kernelbench mempressure swapctl swappressure opltest; do
+for name in iopermtest kernelbench mempressure swapctl swappressure opltest ossplay; do
     gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
         -nostdlib -no-pie -static -Wl,--build-id=none \
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"

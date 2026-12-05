@@ -2,7 +2,15 @@
 
 A lightweight Unix-like operating system project for the Book386 (Book86), based on [Fiwix](https://github.com/mikaku/Fiwix) by Jordi Sanfeliu. The goal is a practical, independently installable system for the original 386SX hardware.
 
-**Current development baseline is C7P.** This source tree includes the kernel, drivers, selected guest programs and development tools. It uses an existing FiwixOS installation and bootloader. The results below cover the 40 MHz 386SX profile in 86Box.
+**This branch contains the C8 OSS playback preview, based on C7P.** The published `book386` branch tracks the C7P baseline. This source tree includes the kernel, drivers, selected guest programs and development tools. It uses an existing FiwixOS installation and bootloader. The results below cover the 40 MHz 386SX profile in 86Box.
+
+## C8 OSS playback preview
+
+- Applications can write unsigned 8-bit or signed 16-bit little-endian PCM in mono or stereo at input rates from 8,000 to 48,000 Hz through the OSS playback interface.
+- The driver converts input to unsigned 8-bit mono in bounded writes and uses the existing 16 KiB Covox queue. `/dev/mixer` adjusts PCM gain.
+- `/dev/dsp1` passed 44.1 kHz stereo playback to the 22.05 kHz DAC path with zero underruns under concurrent integer load. The 8,192 Hz `/dev/dsp` default still underruns when a disk CRC reader and the integer workload run together.
+
+[Build and try the preview](tools/book386/audio/c8-validation/README.md) · [C8 validation and limitations](tools/book386/audio/C8-RESULTS.md)
 
 ## Supported hardware and capabilities
 
@@ -67,7 +75,7 @@ WAV input accepts 8- or 16-bit integer PCM in mono or stereo. The default output
 
 C7P passed the i386 build and host regressions. In 86Box, the concurrent disk CRC matched and the paging test verified every byte of a 16 MiB allocation. The cold 22.05 kHz WAV played all 352,800 samples with zero underruns. Its timing error was **+1.780%** on the emulated clock. Stock 86Box recordings measured **+0.495%** with the WAV cached and **+2.213%** on a cold boot, above the 2% cold target. Physical Book386 validation remains pending.
 
-Sound devices currently require root access. The roadmap includes OSS PCM and mixer interfaces, native 387SX context support, other peripherals, additional audio formats and a standalone installable system.
+The native sound devices require root access. OSS access follows device node permissions. The roadmap includes improving OSS playback under mixed load, native 387SX context support, other peripherals, additional audio formats and a standalone installable system.
 
 - [C7P validation report](tools/book386/audio/C7P-RESULTS.md)
 - [Audio status and technical validation](tools/book386/audio/AUDIO-STATUS.md)

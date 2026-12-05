@@ -178,12 +178,9 @@ int covox_diag(char *b)
 }
 #endif
 
-static int covox_open(struct inode *i, struct fd *f)
+static int covox_acquire(struct fd *f)
 {
 	unsigned int flags;
-	if(MINOR(i->rdev) != COVOX_MINOR) return -ENXIO;
-	if(!IS_SUPERUSER) return -EPERM;
-	if((f->flags & O_ACCMODE) == O_RDONLY) return -EINVAL;
 	SAVE_FLAGS(flags); CLI();
 	if(owner) { RESTORE_FLAGS(flags); return -EBUSY; }
 	owner = f;
@@ -200,6 +197,13 @@ static int covox_open(struct inode *i, struct fd *f)
     covox_pio_reset_probes();
 	RESTORE_FLAGS(flags);
 	return 0;
+}
+static int covox_open(struct inode *i, struct fd *f)
+{
+	if(MINOR(i->rdev) != COVOX_MINOR) return -ENXIO;
+	if(!IS_SUPERUSER) return -EPERM;
+	if((f->flags & O_ACCMODE) == O_RDONLY) return -EINVAL;
+	return covox_acquire(f);
 }
 static int covox_close(struct inode *i, struct fd *f)
 {
@@ -242,10 +246,16 @@ static int covox_write(struct inode *i, struct fd *f, const char *buffer, __size
 	return n;
 }
 
+#ifdef __KERNEL__
+static void oss_prime(void);
+#endif
 /* Wake at normal PIT frequency, never on the audio IRQ hot path. */
 void covox_timer_tick(void)
 {
 	unsigned int flags;
+#ifdef __KERNEL__
+	oss_prime();
+#endif
 	if(!pcm.running && !wait_space && !wait_drain) return;
 	SAVE_FLAGS(flags); CLI();
 	if(pcm.running) {
@@ -350,6 +360,9 @@ static struct device covox_device = {
 	.name = "covox", .major = COVOX_MAJOR,
 	.minors = {1}, .ops = &covox_ops
 };
+#ifdef __KERNEL__
+#include "covox-oss.inc"
+#endif
 void covox_init(void)
 {
 	unsigned int flags;
@@ -363,6 +376,9 @@ void covox_init(void)
 		RESTORE_FLAGS(flags);
 		printk("covox: device registration failed\n"); return;
 	}
+#ifdef __KERNEL__
+	if(register_device(CHR_DEV, &oss_device)) printk("covox: OSS device registration failed\n");
+#endif
 	RESTORE_FLAGS(flags);
 	/* Write-only hardware is not detectable. No DAC/RTC writes at boot. */
 	printk("covox     0x0278            8       optional PCM (not probed)\n");

@@ -33,7 +33,7 @@ awk '/^void run_blk_request\(/ {on=1} on' "$root/drivers/block/blk_queue.c" > "$
 awk '/^static unsigned tab/ {on=1} /^static void report/ {on=0} on' "$book386/guest/c7read.c" > "$scratch/tests/crc.inc"
 for source in "$scratch"/tests/test-*.c; do
     name=$(basename "$source" .c)
-    gcc -O2 -DNATIVE_TEST -fno-pie -no-pie \
+    gcc -O2 -DNATIVE_TEST -fno-pie -no-pie -I"$root/include" -I"$root/drivers/char" \
         -Wno-int-to-pointer-cast -Wno-pointer-to-int-cast "$source" -o "$scratch/$name"
     if [[ $name == test-covox-player ]]; then
         v="$book386/audio/c7-validation"

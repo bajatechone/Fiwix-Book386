@@ -1,0 +1,89 @@
+#!/bin/bash
+# Automated validation for a disposable Book386 guest with the C8 fixture.
+export PATH=/bin:/usr/bin:/sbin:/usr/sbin
+status=/var/tmp/book386-c8-status
+log=/var/tmp/c8-results.log
+failures=0
+
+mark() {
+    if [ -f "$status" ]; then
+        printf 'BOOK386 C8 %s\n' "$1" | dd of="$status" bs=64 conv=notrunc 2>/dev/null
+        sync
+    fi
+}
+check() {
+    label=$1
+    shift
+    if "$@"; then
+        printf 'PASS %s\n' "$label"
+    else
+        printf 'FAIL %s\n' "$label"
+        failures=$((failures + 1))
+    fi
+}
+node() {
+    [ -c "$1" ] || mknod -m 600 "$1" c 14 "$2"
+}
+run_audio() {
+    mode=$1
+    device=$2
+    expected=$3
+    file="/usr/share/audio/c8-$mode.raw"
+    stage="/var/tmp/c8-$mode.log"
+    mark "$mode"
+    sleep 2
+    (time ossplay "$file" "$device") > "$stage" 2>&1 &
+    player=$!
+    if [ "$mode" = RTC ]; then
+        c7read /usr/share/audio/c7k-combined.wav > /var/tmp/c8-crc.log 2>&1 &
+        reader=$!
+    fi
+    sleep 1
+    printf '=== Integer workload with %s playback ===\n' "$mode"
+    time covoxbench-short
+    check "$mode integer workload" test "$?" -eq 0
+    check "$mode playback" wait "$player"
+    cat "$stage"
+    cat /proc/c7diag
+    check "$mode sample accounting" grep -Eq "^Covox .*head=$expected tail=$expected under=0 fault=0 " /proc/c7diag
+    if [ "$mode" = RTC ]; then
+        check 'disk reader' wait "$reader"
+        cat /var/tmp/c8-crc.log
+        check 'disk length' grep -qx 'READ total=2822444' /var/tmp/c8-crc.log
+        check 'disk CRC32' grep -qx 'CRC32 decimal=2245119540' /var/tmp/c8-crc.log
+    fi
+    sleep 2
+}
+
+(
+    echo '=== Book386 C8 guest validation ==='
+    cat /var/tmp/perf-build-label
+    uname -a
+    mark READY
+    check 'DSP node' node /dev/dsp 3
+    check 'PIT DSP node' node /dev/dsp1 19
+    check 'mixer node' node /dev/mixer 0
+    check 'OSS controls' ossplay --check
+
+    mark BASE
+    echo '=== Integer workload with playback stopped ==='
+    time covoxbench-short
+    check 'idle integer workload' test "$?" -eq 0
+
+    run_audio RTC /dev/dsp 131072
+    run_audio PIT /dev/dsp1 352800
+
+    mark NATIVE
+    check 'native Covox playback' covoxtest 8192
+    mark PAGING
+    check '16 MiB paging' swappressure 16 basic
+    cat /proc/swapcheck
+    check 'swap audit' grep -qx 'SwapAudit: PASS' /proc/swapcheck
+    printf '=== C8 VALIDATION FINISHED: %s failures ===\n' "$failures"
+    sync
+    mark "DONE $failures"
+    exit "$failures"
+) > "$log" 2>&1
+rc=$?
+cat "$log"
+exit "$rc"

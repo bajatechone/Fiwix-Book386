@@ -4,6 +4,7 @@
  * State persists across read boundaries. The fractional tail is discarded.
  * For rates <=48000, 65535*48000 fits in uint32. Box filter is a cheap
  * anti-aliasing approximation, not a brick-wall lowpass. */
+#include "../../../include/fiwix/pcm-sample.h"
 struct resampler {unsigned in_rate,out_rate,filled,sum,volume,dither,rng;};
 static unsigned rs_rand(struct resampler *r){unsigned x=r->rng;x^=x<<13;x^=x>>17;x^=x<<5;r->rng=x;return x;}
 static inline __attribute__((always_inline)) unsigned char rs_quantize(struct resampler *r,unsigned sample){
@@ -17,28 +18,18 @@ static inline __attribute__((always_inline)) unsigned char rs_quantize(struct re
 /* Caller supplies one unsigned 16-bit mono frame. Downsampling only, so at
  * most one output byte per input frame. Return 1 iff a sample is emitted. */
 static inline __attribute__((always_inline)) int rs_push(struct resampler *r,unsigned s,unsigned char *out){
- unsigned need=r->in_rate-r->filled, take=r->out_rate;
- if(take<need){r->sum+=s*take;r->filled+=take;return 0;}
- r->sum+=s*need;
- *out=rs_quantize(r,(r->sum+r->in_rate/2)/r->in_rate);
- take-=need;r->filled=take;r->sum=s*take;return 1;
+ unsigned sample;
+ if(!pcm_integrate(s,r->in_rate,r->out_rate,&r->filled,&r->sum,&sample))return 0;
+ *out=rs_quantize(r,sample);return 1;
 }
 static inline __attribute__((always_inline)) unsigned rs_mono16(const unsigned char *p,const struct wav_info *w){
- unsigned l,h;
- if(w->bits==8){l=(unsigned)p[0]<<8;if(w->channels==1)return l;return (l+((unsigned)p[1]<<8))>>1;}
- l=wav_u16(p)^32768U;if(w->channels==1)return l;h=wav_u16(p+2)^32768U;return (l+h)>>1;
+ return pcm_mono16(p,w->bits,w->channels);
 }
 
 /* Common stereo PCM path. Signed word loads, one add and a shift; no
  * format branches per frame. Preserve the original average rounding. */
 static inline __attribute__((always_inline)) unsigned rs_stereo16(const unsigned char *p){
- int a,b;
-#if defined(__i386__) || defined(__x86_64__)
- __asm__("movswl (%2),%0; movswl 2(%2),%1" : "=&r"(a),"=&r"(b) : "r"(p) : "memory");
-#else
- a=(int)(wav_u16(p)^32768U)-32768;b=(int)(wav_u16(p+2)^32768U)-32768;
-#endif
- return (unsigned)(a+b+65536)>>1;
+ return pcm_s16_stereo(p);
 }
 /* 8192 Hz common path: use shift instead of per-input multiplication. */
 static inline __attribute__((always_inline)) int rs_push_8192(struct resampler *r,unsigned s,unsigned char *out){
