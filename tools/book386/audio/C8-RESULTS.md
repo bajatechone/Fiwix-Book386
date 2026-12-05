@@ -33,7 +33,7 @@ page-ins and page-outs. Each mixer measurement accepted eight markers.
 The timing came from the emulator mixer on its cycle clock with a null
 audio backend. The cold-WAV test used a test build of `ossplay`
 with the existing WAV reader. The included `ossplay` uses raw
-PCM as shown in the [image guide](../../../docs/book386-image.md).
+PCM.
 
 The i386 build, instruction audit, guest tool build, and full host
 regression suite passed, including 36 OSS rate and format tests.

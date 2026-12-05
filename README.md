@@ -28,13 +28,11 @@ The build creates `fiwix` (the kernel), `System.map.gz` (for diagnostics), and c
 
 ## Install into a FiwixOS image
 
-Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put the new `fiwix` and `System.map.gz` where the image already stores the kernel. On the test image that is the first partition, which FiwixOS mounts as `/boot`. Keep its boot menu, root disk setting and disk geometry. Put `ossplay` and `covoxplay` in `/usr/bin` on the root partition. [Copy-and-run image instructions](docs/book386-image.md)
+Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put the new `fiwix` and `System.map.gz` where the image already stores the kernel. On the test image that is the first partition, which FiwixOS mounts as `/boot`. Keep its boot menu, root disk setting and disk geometry. Put `ossplay` and `covoxplay` in `/usr/bin` on the root partition.
 
 ## Run in 86Box
 
 The tested setup used the **[ALi M1217] AAEON SBC-350A** machine with an Intel 386SX at 40 MHz, 16 MiB of RAM, no math coprocessor, and a Cirrus Logic GD5401 ISA display adapter. The tests used the CPU interpreter. Use the copied image as the first IDE drive and keep the image's original geometry. In **Ports (COM & LPT)**, enable LPT2 at `0x278` and select **LPT DAC / Covox Speech Thing**. [86Box port settings](https://86box.readthedocs.io/en/latest/settings/ports.html)
-
-The [image instructions](docs/book386-image.md#try-sound-in-the-fiwix-console) show how to run the included audio test from the Fiwix console.
 
 ## Intended Book386 setup
 
