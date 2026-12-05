@@ -34,6 +34,72 @@ Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put
 
 The tested setup used the **[ALi M1217] AAEON SBC-350A** machine with an Intel 386SX at 40 MHz, 16 MiB of RAM, no math coprocessor, and a Cirrus Logic GD5401 ISA display adapter. The tests used the CPU interpreter. Use the copied image as the first IDE drive and keep the image's original geometry. In **Ports (COM & LPT)**, enable LPT2 at `0x278` and select **LPT DAC / Covox Speech Thing**. [86Box port settings](https://86box.readthedocs.io/en/latest/settings/ports.html)
 
+
+[Machine]
+cpu_family = i386sx
+cpu_multi = 1
+cpu_speed = 40000000
+cpu_use_dynarec = 0
+machine = sbc350a
+mem_size = 16384
+
+[Video]
+gfxcard = cl_gd5401_isa
+
+[Input devices]
+keyboard_type = keyboard_at
+mouse_type = logibus
+tablet_type = none
+
+[Network]
+net_01_card = ne2kpnp
+net_01_link = 0
+net_01_net_type = slirp
+net_02_link = 0
+net_03_link = 0
+net_04_link = 0
+
+[Storage controllers]
+hdc_1 = none
+
+[Hard disks]
+hdd_01_fn = FiwixOS-COVOX-C8.img
+hdd_01_ide_channel = 0:0
+hdd_01_parameters = 63, 16, 2080, 0, ide
+hdd_01_speed = ramdisk
+hdd_02_fn = Fiwix-SWAP-C8.img
+hdd_02_ide_channel = 0:1
+hdd_02_parameters = 63, 16, 134, 0, ide
+hdd_02_speed = ramdisk
+
+[Realtek RTL8019AS #1]
+mac = ce:09:4f
+
+[Novell NE2000 #1]
+mac = d4:33:64
+irq = 9
+
+[File (COM) #1]
+path = serial.log
+append = 1
+flush = 1
+input_loop = 0
+
+[Ports (COM & LPT)]
+lpt2_device = lpt_dac
+lpt2_enabled = 1
+serial1_device = file
+
+[AdLib Gold #1]
+surround = 0
+receive_input = 0
+
+[Sound]
+sndcard = sb16
+
+[System MIDI]
+midi = 0
+
 ## Intended Book386 setup
 
 The Book386 has a 40 MHz 386SX, 16 MiB of RAM, VGA, and an IDE CompactFlash drive. The intended setup is a bootable FiwixOS installation on a spare card with this kernel and the same console tools. Enable the built-in Covox registers on models that have them. The vendor's guide lists **Fn+6** as the toggle. For an external Covox-compatible adapter, use a parallel port whose data address is `0x278`. The driver sends one byte per sample to that address, where the sound board converts it to analog audio. [Book386 manual](https://www.8086cpu.com/static/upload/file/20260727/1785134353245479.pdf) · [Book386 sound board](https://www.8086cpu.com/lm6/112.html)
