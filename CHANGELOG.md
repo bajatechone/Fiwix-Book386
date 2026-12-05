@@ -2,11 +2,17 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
-## C8 — OSS playback preview
+## C8 — OSS playback on the main branch
+
+- The default 8,192 Hz sound output now keeps up with 44.1 kHz stereo playback in the tested 86Box console. The faster conversion produces identical audio samples.
+- Both memory-fed and cold-disk playback delivered all 131,072 samples with zero underruns while a disk read and an integer job ran. [C8 results](tools/book386/audio/C8-RESULTS.md)
+- The README explains the current build, how to update a copy of a FiwixOS image, and the intended Book386 hardware setup.
+
+## C8 — first OSS preview
 
 - Add `/dev/dsp` and an optional higher-rate `/dev/dsp1` for OSS PCM playback. Accept 8-bit or 16-bit mono or stereo, then convert to the Covox format using integer arithmetic and the existing playback queue.
 - Add `/dev/mixer` PCM gain, bounded writes, and startup buffering. The host tests cover conversion, split frames, queue wrap, and gain.
-- The 22.05 kHz path passed the emulator playback test with all 352,800 samples and zero underruns. The 8,192 Hz default still underruns under combined disk and CPU load. Native Covox playback, disk CRC and 16 MiB paging passed. [C8 results](tools/book386/audio/C8-RESULTS.md).
+- The 22.05 kHz path passed the emulator playback test with all 352,800 samples and zero underruns. The first preview's 8,192 Hz output recorded underruns under combined disk and CPU load. Native Covox playback, disk CRC and 16 MiB paging passed. [C8 results](tools/book386/audio/C8-RESULTS.md).
 
 ## C7P — fixed deadlines for paired IDE reads
 
