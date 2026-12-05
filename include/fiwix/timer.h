@@ -38,7 +38,7 @@ struct callout_req {
 	unsigned int arg;
 };
 
-void add_callout(struct callout_req *, unsigned int);
+int add_callout(struct callout_req *, unsigned int);
 void del_callout(struct callout_req *);
 void irq_timer(int, struct sigcontext *);
 void irq_timer_bh(struct sigcontext *);

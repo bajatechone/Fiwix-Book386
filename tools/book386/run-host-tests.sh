@@ -45,6 +45,29 @@ for source in "$scratch"/tests/test-*.c; do
         done
         "$scratch/$name" "$scratch/out" covoxplay -b -w "$scratch/audio/c7-reference.wav"
         test ! -s "$scratch/out"
+
+        for rate in 8192 22050; do
+            COVOX_MOCK_MAX_READ=16384 COVOX_MOCK_FRAGMENT=3001 \
+                "$scratch/$name" "$scratch/out" covoxplay -p -k -D -R -r "$rate" -w "$scratch/audio/c7-reference.wav"
+            cmp "$scratch/out" "$scratch/audio/c7-ref-$rate.raw"
+        done
+        COVOX_MOCK_MAX_READ=4096 "$scratch/$name" "$scratch/normal" covoxplay -p -a -d -v 73 -r 22050 -w "$scratch/audio/c7-reference.wav"
+        COVOX_MOCK_MAX_READ=16384 "$scratch/$name" "$scratch/out" covoxplay -p -a -R -d -v 73 -r 22050 -w "$scratch/audio/c7-reference.wav"
+        cmp "$scratch/out" "$scratch/normal"
+        cp "$scratch/audio/c7-reference.wav" "$scratch/truncated.wav"
+        truncate -s -1 "$scratch/truncated.wav"
+        if "$scratch/$name" "$scratch/out" covoxplay -p -R -w "$scratch/truncated.wav"; then
+            echo "Truncated WAV unexpectedly succeeded with read-ahead" >&2
+            exit 1
+        else
+            test "$?" -eq 1
+        fi
+        if COVOX_MOCK_MAX_READ=0 "$scratch/$name" "$scratch/out" covoxplay -p -R 22050 "$scratch/c7-ref-22050.raw"; then
+            echo "The WAV read-ahead option was accepted for raw PCM" >&2
+            exit 1
+        else
+            test "$?" -eq 2
+        fi
     else
         "$scratch/$name"
     fi
@@ -53,6 +76,7 @@ done
 
 python3 "$book386/host/test-covox-fast.py"
 python3 "$book386/host/test-covox-pit.py"
+python3 "$book386/host/test-ata-deferred.py"
 
 bash "$book386/x87/tests/run-host.sh" --real "$root/softfloat"
 

@@ -29,6 +29,7 @@ static int mock_sleep(void *address,int state) {(void)address;(void)state;sleep_
 #define STI() (iflag=1)
 #define PIC_MASTER 0x20
 #define PIC_SLAVE 0xa0
+#define PIC_READ_IRR 0x0a
 #define DATA 1
 #define CASCADE_IRQ 2
 #define RESTORE_FLAGS(f) (iflag=!!((f)&0x200U))
@@ -55,8 +56,13 @@ static void enable_irq(int n){assert(n==8&&!iflag);unmasked=1;}
 static unsigned char cmos_read(unsigned n){unsigned char v=rtc[n];assert(!iflag);if(n==12)rtc[n]=0;return v;}
 static void cmos_write(unsigned n,unsigned char v){assert(!iflag);rtc[n]=v;rtc_writes++;}
 static unsigned char master_mask=0xf8, slave_mask=0xbe;
-static unsigned char inport_b(unsigned port){assert(!iflag);assert(port==0x21||port==0xa1);return port==0x21?master_mask:slave_mask;}
-static void outport_b(unsigned port,unsigned char v){assert(!iflag);if(port==0x21){master_mask=v;return;}if(port==0xa1){slave_mask=v;return;}assert(port==COVOX_PORT);dac=v;dac_writes++;}
+#define pic_master_mask master_mask
+#define pic_slave_mask slave_mask
+static unsigned char master_irr;
+static unsigned int irr_reads;
+static unsigned char inport_b(unsigned port){assert(!iflag&&port==PIC_MASTER);irr_reads++;return master_irr;}
+static void outport_b(unsigned port,unsigned char v){assert(!iflag);if(port==PIC_MASTER){assert(v==PIC_READ_IRR);return;}if(port==0x21){master_mask=v;return;}if(port==0xa1){slave_mask=v;return;}assert(port==COVOX_PORT);dac=v;dac_writes++;}
+static void pic_write_mask(int pic,unsigned char mask){outport_b(pic+DATA,mask);}
 #include "../covox-driver.inc"
 static void tick(unsigned status){assert(unmasked);rtc[12]=status;CLI();covox_irq(8,0);iflag=1;}
 int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsigned char b[]={0,123,255};
@@ -213,7 +219,7 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
  puts("PASS: PIT-only PIO mask/IF restoration, ARM/TAIL and masked IRQ rejection, counters");
  assert(!covox_open(&i,&f));assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
- assert(covox_ioctl(&i,&f,COVOX_PIO_WINDOW,3)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_PIO_WINDOW,4)==-EINVAL);
  assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,2));
  assert(covox_write(&i,&f,(const char *)b,3)==3);assert(!covox_ioctl(&i,&f,COVOX_START,0));
  CLI();assert(!covox_pio_begin_extended());covox_pit_state=COVOX_PIT_PLAY;
@@ -229,4 +235,44 @@ int main(void){struct inode i={241<<8};struct fd f={O_WRONLY},g={O_WRONLY};unsig
  assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
  assert(!covox_open(&i,&g));assert(!covox_pio_ext_windows&&!covox_pio_ext_irqs);assert(!covox_close(&i,&g));
  puts("PASS: expanded PIT window, unchanged slave mask, nested IRQ accounting, reset and guards");
+ assert(!covox_open(&i,&f));
+ assert(covox_ioctl(&i,&f,COVOX_PIO_WINDOW,COVOX_PIO_COMPACT)==-EINVAL);
+ assert(covox_ioctl(&i,&f,COVOX_PIO_TRACE,1)==-EINVAL);
+ assert(!covox_ioctl(&i,&f,COVOX_CLOCK,1));
+ assert(!covox_ioctl(&i,&f,COVOX_PIO_WINDOW,COVOX_PIO_COMPACT));
+ assert(covox_ioctl(&i,&f,COVOX_CLOCK,0)==-EINVAL);
+ assert(!covox_ioctl(&i,&f,COVOX_PIO_TRACE,1));
+ assert(covox_write(&i,&f,(const char *)b,3)==3);
+ assert(!covox_ioctl(&i,&f,COVOX_START,0));
+ assert(covox_ioctl(&i,&f,COVOX_PIO_TRACE,0)==-EBUSY);
+ CLI();
+ assert(!covox_pio_begin_taskfile()&&!covox_pio_expanded_playing());
+ covox_pit_state=COVOX_PIT_PLAY;
+ assert(covox_pio_expanded_playing());
+ {unsigned int j,cookie;unsigned char m=master_mask,s=slave_mask;
+  cookie=covox_pio_begin_taskfile();
+  assert(cookie&&iflag&&master_mask==0xfe&&slave_mask==s);
+  assert(!covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT)&&!irr_reads);
+  covox_pio_end(cookie);
+  assert(!iflag&&master_mask==m&&slave_mask==s&&covox_pio_taskfile_windows==1);
+  for(j=0;j<31;j++) assert(!covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT));
+  assert(!irr_reads);
+  cookie=covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT);
+  assert(cookie&&irr_reads==1);master_irr=1;
+  covox_pio_probe_end(COVOX_PIO_PROBE_TIMEOUT,cookie);
+  assert(irr_reads==2&&covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].sampled==1);
+  assert(!covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].pending_before);
+  assert(covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].newly_pending==1);
+  for(j=0;j<31;j++) assert(!covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT));
+  cookie=covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT);
+  covox_pio_probe_end(COVOX_PIO_PROBE_TIMEOUT,cookie);
+  assert(covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].pending_before==1);
+  assert(covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].newly_pending==1);
+  assert(!iflag&&master_mask==m&&slave_mask==s);
+ }
+ STI();
+ assert(!covox_close(&i,&f));covox_pit_state=COVOX_PIT_IDLE;
+ assert(!covox_open(&i,&g));assert(!covox_pio_trace&&!covox_pio_taskfile_windows);
+ assert(!covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].sampled);assert(!covox_close(&i,&g));
+ puts("PASS: compact PIT task-file window and separately gated PIC pending probes");
  return 0;}

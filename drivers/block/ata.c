@@ -6,6 +6,7 @@
  */
 
 #include <fiwix/asm.h>
+#include <fiwix/kernel.h>
 #include <fiwix/covox.h>
 #include <fiwix/ata.h>
 #include <fiwix/ata_pci.h>
@@ -115,6 +116,16 @@ static struct interrupt irq_config_ide[NR_IDE_CTRLS] = {
 	{ 0, "ide1", &irq_ide1, NULL }
 };
 
+enum { ATA_IRQ14_IDLE, ATA_IRQ14_QUEUED, ATA_IRQ14_FINISHING };
+unsigned int ata_irq14_deferred;
+unsigned int c7n_deferred_sectors, c7n_pair_timeouts;
+
+static void ata_primary_pair_bh(struct sigcontext *);
+static void ata_release_irq14(void);
+static void ata_finish_request(struct ide *, struct blk_request *, struct xfer_data *, int);
+static struct bh primary_pair_bh = { 0, &ata_primary_pair_bh, NULL };
+static struct xfer_data *primary_pair_waiting, *primary_pair_completed;
+static unsigned int primary_pair_deadline;
 
 static void ata_identify_device(struct ide *ide, struct ata_drv *drive)
 {
@@ -521,11 +532,60 @@ static void sector2chs(__off_t offset, int *cyl, int *head, int *sector, struct 
 	*sector = (r % ident->logic_spt) + 1;
 }
 
+static void ata_primary_pair_irq(struct ide *ide, struct xfer_data *xd, unsigned int window)
+{
+	int status;
+
+	/* A nested PIT IRQ can output a sample. Callouts stay deferred. */
+	primary_pair_waiting = NULL;
+	ide->irq_timeout = ide->wait_interrupt = 0;
+	if(ata_pio_read_pair_transfer(ide, xd, &status)) {
+		primary_pair_completed = xd;
+		ata_irq14_deferred = ATA_IRQ14_QUEUED;
+		primary_pair_bh.flags |= BH_ACTIVE;
+		covox_pio_end(window);
+		return;
+	}
+	covox_pio_end(window);
+	ata_finish_request(ide, (struct blk_request *)ide->device->requests_queue,
+	                   xd, ata_pio_read_pair_error(ide, xd, status));
+}
+
+/* For an exclusive ISA pair, admit the PIT leaf before the PIC EOIs.
+ * The PIT window has already blocked the cascade when this masks IRQ14.
+ * Keep that slave mask in place through completion and timeout rearm. */
+int ata_irq14_early(void)
+{
+	struct interrupt *irq = &irq_config_ide[IDE_PRIMARY];
+	struct xfer_data *xd = primary_pair_waiting;
+	unsigned int window;
+
+	if(!xd || covox_pio_opt_in != COVOX_PIO_COMPACT || covox_pio_trace ||
+	   irq_table[IDE0_IRQ] != irq || irq->next) {
+		return 0;
+	}
+	window = covox_pio_begin_extended();
+	if(!window) return 0;
+
+	pic_write_mask(PIC_SLAVE, pic_slave_mask | (1U << (IDE0_IRQ & 7)));
+	ack_pic_irq(IDE0_IRQ);
+	kstat.irqs++;
+	irq->ticks++;
+	ata_primary_pair_irq(&ide_table[IDE_PRIMARY], xd, window);
+	if(!ata_irq14_deferred) enable_irq(IDE0_IRQ);
+	return 1;
+}
+
 void irq_ide0(int num, struct sigcontext *sc)
 {
 	struct ide *ide;
+	struct xfer_data *xd;
 
 	ide = &ide_table[IDE_PRIMARY];
+	if((xd = primary_pair_waiting)) {
+		ata_primary_pair_irq(ide, xd, 0);
+		return;
+	}
 	if(!ide->wait_interrupt) {
 		printk("WARNING: %s(): unexpected interrupt!\n", __FUNCTION__);
 	} else {
@@ -549,14 +609,76 @@ void irq_ide1(int num, struct sigcontext *sc)
 
 extern unsigned int c7_ata_timeouts;
 
-void ide0_timer(unsigned int arg)
+/* Publish the deadline and owner before dispatching or unmasking IRQ14.
+ * The current owner retires the deadline by clearing primary_pair_waiting. */
+void ata_arm_read_pair_timeout(struct ide *ide, struct xfer_data *xd)
+{
+	int continuing = ata_irq14_deferred == ATA_IRQ14_FINISHING && xd->read_pair_left == 1;
+
+	if(ide->channel != IDE_PRIMARY || ide->irq != IDE0_IRQ || ide->pci_dev ||
+	   (!continuing && (covox_pio_opt_in != COVOX_PIO_COMPACT || covox_pio_trace ||
+	                    ide->irq_timeout)) ||
+	   irq_table[IDE0_IRQ] != &irq_config_ide[IDE_PRIMARY] ||
+	   irq_config_ide[IDE_PRIMARY].next) {
+		ata_set_timeout(ide, WAIT_FOR_DISK, 0);
+		return;
+	}
+	ide->creq.arg = 0;
+	ide->wait_interrupt = ide->base;
+	primary_pair_deadline = CURRENT_TICKS + WAIT_FOR_DISK;
+	primary_pair_waiting = xd;
+}
+
+static int ata_primary_pair_due(void)
+{
+	/* A sector timeout is much shorter than half the tick counter range. */
+	return primary_pair_waiting && CURRENT_TICKS - primary_pair_deadline < 0x80000000U;
+}
+
+/* The ordinary timer bottom half checks the current sector in place. */
+void ata_primary_pair_tick(void)
 {
 	struct ide *ide;
+	unsigned int flags;
 
+	if(!ata_primary_pair_due()) return;
+	SAVE_FLAGS(flags); CLI();
+	/* IRQ14 may have completed or advanced the pair before IF was cleared. */
+	if(ata_irq14_deferred || !ata_primary_pair_due()) {
+		RESTORE_FLAGS(flags);
+		return;
+	}
+
+	/* Hold the line through status recovery while other interrupts run. */
+	disable_irq(IDE0_IRQ);
+	ata_irq14_deferred = ATA_IRQ14_FINISHING;
 	ide = &ide_table[IDE_PRIMARY];
+	primary_pair_waiting = NULL;
+	c7n_pair_timeouts++;
 	c7_ata_timeouts++;
 	ide->irq_timeout = 1;
 	ide->wait_interrupt = 0;
+	RESTORE_FLAGS(flags);
+	ata_end_request(ide);
+	ata_release_irq14();
+}
+
+void ide0_timer(unsigned int arg)
+{
+	struct ide *ide;
+	unsigned int flags;
+
+	ide = &ide_table[IDE_PRIMARY];
+	SAVE_FLAGS(flags); CLI();
+	/* A dequeued legacy timer must not claim the pair or its completion. */
+	if(primary_pair_waiting || ata_irq14_deferred) {
+		RESTORE_FLAGS(flags);
+		return;
+	}
+	c7_ata_timeouts++;
+	ide->irq_timeout = 1;
+	ide->wait_interrupt = 0;
+	RESTORE_FLAGS(flags);
 	ata_end_request(ide);
 }
 
@@ -687,46 +809,77 @@ int ata_wait_state(struct ide *ide, unsigned char state)
 	return status ? status : ATA_STAT_BSY;
 }
 
+static int ata_select_drv_poll(struct ide *, int, int, unsigned char);
+
 int ata_io(struct ide *ide, struct ata_drv *drive, __off_t offset, int nrsectors)
 {
-	int cyl, sector, head;
+	int cyl, low, mid, high, head, mode, status, pio_read;
+	unsigned int window = 0, probe = 0;
 
 	if(drive->flags & DRIVE_REQUIRES_LBA) {
-		if(!ata_select_drv(ide, drive->num, ATA_LBA_MODE, offset >> 24)) {
-			outport_b(ide->base + ATA_FEATURES, 0);
-			outport_b(ide->base + ATA_SECCNT, nrsectors);
-			outport_b(ide->base + ATA_LOWLBA, offset & 0xFF);
-			outport_b(ide->base + ATA_MIDLBA, (offset >> 8) & 0xFF);
-			outport_b(ide->base + ATA_HIGHLBA, (offset >> 16) & 0xFF);
-			return 0;
-		}
+		mode = ATA_LBA_MODE;
+		head = offset >> 24;
+		low = offset & 0xFF;
+		mid = (offset >> 8) & 0xFF;
+		high = (offset >> 16) & 0xFF;
 	} else {
-		sector2chs(offset, &cyl, &head, &sector, &drive->ident);
-		if(!ata_select_drv(ide, drive->num, ATA_CHS_MODE, head)) {
-			outport_b(ide->base + ATA_FEATURES, 0);
-			outport_b(ide->base + ATA_SECCNT, nrsectors);
-			outport_b(ide->base + ATA_SECTOR, sector);
-			outport_b(ide->base + ATA_LCYL, cyl);
-			outport_b(ide->base + ATA_HCYL, (cyl >> 8));
-			return 0;
-		}
+		mode = ATA_CHS_MODE;
+		sector2chs(offset, &cyl, &head, &low, &drive->ident);
+		mid = cyl & 0xFF;
+		high = cyl >> 8;
 	}
+
+	pio_read = (covox_pio_opt_in == COVOX_PIO_COMPACT || covox_pio_trace) &&
+	           !ide->irq_timeout &&
+	           (drive->xd.cmd == ATA_READ_PIO || drive->xd.cmd == ATA_READ_MULTIPLE_PIO);
+	/* Keep the select window open for the five task-file writes. Only
+	 * the PIT audio IRQ can run here; timeout and dispatch stay outside. */
+	if(pio_read && covox_pio_opt_in == COVOX_PIO_COMPACT) {
+		window = covox_pio_begin_taskfile();
+	}
+	if(window) {
+		status = ata_select_drv_poll(ide, drive->num, mode, head);
+	} else {
+		status = ata_select_drv(ide, drive->num, mode, head);
+	}
+	if(!status) {
+		if(pio_read && !window && covox_pio_trace) {
+			probe = covox_pio_probe_begin(COVOX_PIO_PROBE_TASKFILE);
+		}
+		/* Cylinder/sector and LBA addressing share these task-file ports. */
+		outport_b(ide->base + ATA_FEATURES, 0);
+		outport_b(ide->base + ATA_SECCNT, nrsectors);
+		outport_b(ide->base + ATA_SECTOR, low);
+		outport_b(ide->base + ATA_LCYL, mid);
+		outport_b(ide->base + ATA_HCYL, high);
+		if(probe) covox_pio_probe_end(COVOX_PIO_PROBE_TASKFILE, probe);
+	}
+	if(window) covox_pio_end(window);
+	if(!status) return 0;
 
 	printk("WARNING: %s(): %s: drive not ready.\n", __FUNCTION__, drive->dev_name);
 	return -EIO;
 }
 
-void ata_set_timeout(struct ide *ide, int timeout, int reason)
+int ata_set_timeout(struct ide *ide, int timeout, int reason)
 {
+	unsigned int probe = 0;
+	int error;
+
+	if(covox_pio_trace && !reason && !ide->irq_timeout) {
+		probe = covox_pio_probe_begin(COVOX_PIO_PROBE_TIMEOUT);
+	}
 	ide->wait_interrupt = ide->base;
 	ide->creq.fn = ide->timer_fn;
 	ide->creq.arg = reason;
-	add_callout(&ide->creq, timeout);
+	error = add_callout(&ide->creq, timeout);
+	if(probe) covox_pio_probe_end(COVOX_PIO_PROBE_TIMEOUT, probe);
+	return error;
 }
 
 void ata_end_request(struct ide *ide)
 {
-	struct blk_request *br, *brh;
+	struct blk_request *br;
 	struct xfer_data *xd;
 
 	if(!ide->irq_timeout) {
@@ -744,26 +897,97 @@ void ata_end_request(struct ide *ide)
 		}
 
 		xd = (struct xfer_data *)br->device->xfer_data;
-		br->errno = xd->rw_end_fn(ide, xd);
-		if(br->errno < 0 || xd->count == xd->sectors_to_io) {
-			ide->device->requests_queue = (void *)br->next;
-			br->status = BR_COMPLETED;
-			if(br->head_group) {
-				brh = br->head_group;
-				brh->left--;
-				if(br->errno < 0 && brh->errno >= 0) brh->errno = br->errno;
-				if(!brh->left) {
-					wakeup(brh);
-				}
-			} else {
-				wakeup(br);
-			}
-			/* Continue servicing the queue after reporting a failed request. */
-		}
-		if(br->next) {
-			run_blk_request(br->device);
+		ata_finish_request(ide, br, xd, xd->rw_end_fn(ide, xd));
+	}
+}
+
+static void ata_finish_request(struct ide *ide, struct blk_request *br, struct xfer_data *xd, int error)
+{
+	struct blk_request *group, *notify;
+	struct device *device;
+	unsigned int flags;
+	int more_requests;
+
+	device = br->device;
+	notify = NULL;
+	SAVE_FLAGS(flags); CLI();
+	br->errno = error;
+	if(error < 0 || xd->count == xd->sectors_to_io) {
+		ide->device->requests_queue = (void *)br->next;
+		br->status = BR_COMPLETED;
+		if((group = br->head_group)) {
+			group->left--;
+			if(error < 0 && group->errno >= 0) group->errno = error;
+			if(!group->left) notify = group;
+		} else {
+			notify = br;
 		}
 	}
+	more_requests = br->next != NULL;
+	RESTORE_FLAGS(flags);
+
+	if(notify) wakeup(notify);
+	/* Continue servicing the queue after reporting a failed request. */
+	if(more_requests) run_blk_request(device);
+}
+
+/* Release the PIC mask only after the next expected sector has an owner. */
+static void ata_release_irq14(void)
+{
+	unsigned int flags;
+
+	SAVE_FLAGS(flags); CLI();
+	ata_irq14_deferred = ATA_IRQ14_IDLE;
+	enable_irq(IDE0_IRQ);
+	RESTORE_FLAGS(flags);
+}
+
+static void ata_primary_pair_bh(struct sigcontext *sc)
+{
+	struct ide *ide;
+	struct ata_drv *drive;
+	struct blk_request *br;
+	struct xfer_data *xd;
+	unsigned int flags;
+	int error;
+
+	SAVE_FLAGS(flags); CLI();
+	if(ata_irq14_deferred != ATA_IRQ14_QUEUED) {
+		RESTORE_FLAGS(flags);
+		return;
+	}
+	ata_irq14_deferred = ATA_IRQ14_FINISHING;
+	xd = primary_pair_completed;
+	RESTORE_FLAGS(flags);
+
+	ide = &ide_table[IDE_PRIMARY];
+	br = (struct blk_request *)ide->device->requests_queue;
+	c7n_deferred_sectors++;
+	ata_pio_read_pair_advance(xd);
+
+	if(xd->read_pair_left) {
+		/* IRQ14 may already be pending for the second sector. */
+		SAVE_FLAGS(flags); CLI();
+		br->errno = 0;
+		ata_arm_read_pair_timeout(ide, xd);
+		ata_release_irq14();
+		RESTORE_FLAGS(flags);
+		return;
+	}
+
+	if(xd->count < xd->sectors_to_io) {
+		drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
+		SAVE_FLAGS(flags); CLI();
+		br->errno = 0;
+		error = drive->read_fn(ide, drive, xd);
+		ata_release_irq14();
+		RESTORE_FLAGS(flags);
+		if(error) ata_finish_request(ide, br, xd, error);
+		return;
+	}
+
+	ata_release_irq14();
+	ata_finish_request(ide, br, xd, xd->sectors_to_io * ATA_HD_SECTSIZE);
 }
 
 static int ata_select_drv_poll(struct ide *ide, int drive, int mode, unsigned char lba28_head)
@@ -1011,6 +1235,8 @@ void ata_init(void)
 		printk("ISA IDE controller\n");
 		if(!ata_channel_init(ide)) {
 			printk("\t\t\t\tno drives detected\n");
+		} else if(channel == IDE_PRIMARY && ide->irq == IDE0_IRQ) {
+			add_bh(&primary_pair_bh);
 		}
 		channel++;
 		ide++;

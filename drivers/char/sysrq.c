@@ -19,6 +19,8 @@
 #include <fiwix/covox.h>
 #include <fiwix/irq.h>
 
+extern unsigned int c7j_read_pairs, c7j_read_pair_fallbacks;
+extern unsigned int c7n_deferred_sectors, c7n_pair_timeouts;
 extern unsigned int c7_ata_slow, c7_ata_max_poll, c7_ata_poll_fail, c7_ata_timeouts;
 static unsigned int c7_key_eip, c7_key_cs, c7_key_flags;
 int c7_diag(char *b)
@@ -27,6 +29,8 @@ int c7_diag(char *b)
 	SAVE_FLAGS(flags); CLI();
 	n = sprintk(b, "C7D ticks=%u switches=%u irqs=%u free_pages=%d buffers_kb=%d cache_kb=%d dirty_kb=%d\n", kstat.ticks, kstat.ctxt, kstat.irqs, kstat.free_pages, kstat.buffers_size, kstat.cached, kstat.dirty_buffers);
 	n += sprintk(b+n, "Current pid=%d state=%d flags=%x sleep=%x last_key_eip=%x cs=%x flags=%x\n", current->pid, current->state, current->flags, (unsigned int)current->sleep_address, c7_key_eip, c7_key_cs, c7_key_flags);
+	n += sprintk(b+n, "ATA paired_reads=%u pair_fallbacks=%u\n", c7j_read_pairs, c7j_read_pair_fallbacks);
+	n += sprintk(b+n, "ATA deferred_pair_sectors=%u deferred_pair_timeouts=%u\n", c7n_deferred_sectors, c7n_pair_timeouts);
 	n += sprintk(b+n, "ATA slow_polls=%u max_polls=%u poll_fail=%u timeouts=%u\n", c7_ata_slow,c7_ata_max_poll,c7_ata_poll_fail,c7_ata_timeouts);
 	if(ide_table) for(k=0;k<NR_IDE_CTRLS;k++) {
 		ide=&ide_table[k]; if(!ide->device) continue;

@@ -47,6 +47,10 @@
 #define COVOX_PIT_DEFERRED 0x431a
 #define COVOX_PIO_EXT_WINDOWS 0x431b
 #define COVOX_PIO_EXT_IRQS 0x431c
+#define COVOX_PIO_TRACE 0x431d
+#define COVOX_PIO_COMPACT 3
+#define COVOX_PIO_PROBE_TASKFILE 0
+#define COVOX_PIO_PROBE_TIMEOUT 1
 #define COVOX_FAULT_CLOCK 1
 #define COVOX_FAULT_STARVED 2
 #define COVOX_FAULT_EMERGENCY 3
@@ -56,9 +60,14 @@
 #define COVOX_PIT_ARM 3
 #ifndef ASM_FILE
 extern unsigned int covox_pit_state, covox_pit_phase, covox_pit_divisor;
+extern unsigned int covox_pio_opt_in, covox_pio_trace;
+int covox_pio_expanded_playing(void);
 unsigned int covox_pio_begin(void);
 unsigned int covox_pio_begin_extended(void);
+unsigned int covox_pio_begin_taskfile(void);
 void covox_pio_end(unsigned int);
+unsigned int covox_pio_probe_begin(unsigned int);
+void covox_pio_probe_end(unsigned int, unsigned int);
 void covox_init(void);
 void covox_timer_tick(void);
 void covox_emergency_stop(void);

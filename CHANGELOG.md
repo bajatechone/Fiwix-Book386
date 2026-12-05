@@ -2,6 +2,27 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C7P — fixed deadlines for paired IDE reads
+
+- Give each sector of an eligible primary IDE pair its own one-second deadline, checked by the normal kernel timer. Arming the deadline takes a few state updates and recovery can still pick up a sector that is ready after a missed interrupt.
+- The i386 build, host regressions, concurrent disk CRC, and byte-for-byte 16 MiB paging check passed. Stock 86Box measured +0.495% warm and +2.213% cold on the same WAV. [C7P results](tools/book386/audio/C7P-RESULTS.md).
+
+## C7O — earlier audio service during IDE interrupts
+
+- Open the existing PIT audio window earlier for eligible primary IDE paired reads. Keep the interrupt controller's mask bytes in memory to cut register readbacks during mask updates.
+
+## C7N — shorter IDE interrupt work
+
+- Read ATA status and transfer the ready sector in IRQ14. Defer request completion and timeout bookkeeping so the audio timer can run. Release IRQ14 once the next sector has a timeout or the request is complete.
+
+## C7K — WAV read-ahead and compact PIT disk setup
+
+- Add optional 16 KiB WAV input batches with `-R`. Add `-k` for an audio-only PIT window around eligible IDE read setup, and `-D` for optional pending-interrupt diagnostics.
+
+## C7J — paired IDE reads
+
+- Issue two-sector reads when consecutive sectors are already part of an eligible request. Retry with single sectors after an explicit command abort. The sectors still complete individually.
+
 ## C7I — functionally validated (86Box)
 
 - Add opt-in expanded ATA select/read polling windows and reduced PIT PIC mask I/O, preserving C7H as the control.

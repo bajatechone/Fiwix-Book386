@@ -25,6 +25,9 @@
 /* Operational Command Words */
 #define OCW1		0xFF	/* mask (disable) all IRQs */
 
+extern unsigned char pic_master_mask, pic_slave_mask;
+/* Exclude other mask writers while saving or replacing a PIC mask. */
+void pic_write_mask(int, unsigned char);
 void enable_irq(int);
 void disable_irq(int);
 void spurious_interrupt(int);

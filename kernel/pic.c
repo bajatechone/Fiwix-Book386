@@ -16,6 +16,18 @@
 #define IRQ0_ADDR	0x20
 #define IRQ8_ADDR	0x28
 
+unsigned char pic_master_mask, pic_slave_mask;
+
+void pic_write_mask(int pic, unsigned char mask)
+{
+	if(pic == PIC_MASTER) {
+		pic_master_mask = mask;
+	} else {
+		pic_slave_mask = mask;
+	}
+	outport_b(pic + DATA, mask);
+}
+
 /*
  * This sends the command OCW3 to PIC (master or slave) to obtain the register
  * values. Slave is chained and represents IRQs 8-15. Master represents IRQs
@@ -28,24 +40,28 @@ static unsigned short int pic_get_irq_reg(int ocw3)
 	return (inport_b(PIC_SLAVE) << 8) | inport_b(PIC_MASTER);
 }
 
+static void change_irq_mask(int irq, int masked)
+{
+	unsigned int flags;
+	unsigned char mask, bit;
+	int pic;
+
+	pic = (irq > 7) ? PIC_SLAVE : PIC_MASTER;
+	bit = 1U << (irq & 7);
+	SAVE_FLAGS(flags); CLI();
+	mask = (pic == PIC_MASTER) ? pic_master_mask : pic_slave_mask;
+	pic_write_mask(pic, masked ? mask | bit : mask & ~bit);
+	RESTORE_FLAGS(flags);
+}
+
 void enable_irq(int irq)
 {
-	int addr;
-
-	addr = (irq > 7) ? PIC_SLAVE + DATA : PIC_MASTER + DATA;
-	irq &= 0x0007;
-
-	outport_b(addr, inport_b(addr) & ~(1 << irq));
+	change_irq_mask(irq, 0);
 }
 
 void disable_irq(int irq)
 {
-	int addr;
-
-	addr = (irq > 7) ? PIC_SLAVE + DATA : PIC_MASTER + DATA;
-	irq &= 0x0007;
-
-	outport_b(addr, inport_b(addr) | (1 << irq));
+	change_irq_mask(irq, 1);
 }
 
 void spurious_interrupt(int irq)
@@ -97,8 +113,8 @@ void pic_init(void)
 	outport_b(PIC_SLAVE + DATA, ICW4_8086EOI);
 
 	/* mask all IRQs except cascade */
-	outport_b(PIC_MASTER + DATA, ~(1 << CASCADE_IRQ));
+	pic_write_mask(PIC_MASTER, (unsigned char)~(1U << CASCADE_IRQ));
 
 	/* mask all IRQs */
-	outport_b(PIC_SLAVE + DATA, OCW1);
+	pic_write_mask(PIC_SLAVE, OCW1);
 }

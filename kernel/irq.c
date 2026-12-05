@@ -10,6 +10,7 @@
 #include <fiwix/errno.h>
 #include <fiwix/irq.h>
 #include <fiwix/pic.h>
+#include <fiwix/ata.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
 #include <fiwix/sigcontext.h>
@@ -115,6 +116,7 @@ void irq_handler(int num, struct sigcontext sc)
 {
 	struct interrupt *irq;
 
+	if(num == IDE0_IRQ && ata_irq14_early()) return;
 	disable_irq(num);
 
 	irq = irq_table[num];
@@ -135,7 +137,10 @@ void irq_handler(int num, struct sigcontext sc)
 	} while(irq);
 
 end:
-	enable_irq(num);
+	/* A deferred paired read owns this mask until its next sector is armed. */
+	if(num != IDE0_IRQ || !ata_irq14_deferred) {
+		enable_irq(num);
+	}
 }
 
 void unknown_irq_handler(void)

@@ -97,6 +97,7 @@ static int start_pcm(void)
   covox_pit_phase = covox_pit_irqs = 0;
   covox_pio_windows = covox_pio_irqs = covox_pit_deferred_entries = 0;
     covox_pio_ext_windows = covox_pio_ext_irqs = 0;
+  covox_pio_reset_probes();
   covox_pit_divisor = covox_pit_rate(rate);
   start_ticks = CURRENT_TICKS;
   watchdog_tick = start_ticks; watchdog_tail = pcm.tail;
@@ -162,8 +163,18 @@ void covox_emergency_stop(void)
 #ifdef __KERNEL__
 int covox_diag(char *b)
 {
-	return sprintk(b, "Covox owner=%x rate=%u pit=%u running=%u head=%u tail=%u under=%u fault=%u writer=%u wait=%u/%u\n",
+	int n;
+	n = sprintk(b, "Covox owner=%x rate=%u pit=%u running=%u head=%u tail=%u under=%u fault=%u writer=%u wait=%u/%u\n",
 		(unsigned int)owner, rate, covox_pit_state, pcm.running, pcm.head, pcm.tail, pcm.underrun, stream_fault, writer_busy, wait_space, wait_drain);
+	n += sprintk(b + n, "Covox ATA taskfile_windows=%u trace=%u masked_taskfile=%u/%u/%u timeout_arm=%u/%u/%u\n",
+		covox_pio_taskfile_windows, covox_pio_trace,
+		covox_pio_probes[COVOX_PIO_PROBE_TASKFILE].sampled,
+		covox_pio_probes[COVOX_PIO_PROBE_TASKFILE].pending_before,
+		covox_pio_probes[COVOX_PIO_PROBE_TASKFILE].newly_pending,
+		covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].sampled,
+		covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].pending_before,
+		covox_pio_probes[COVOX_PIO_PROBE_TIMEOUT].newly_pending);
+	return n;
 }
 #endif
 
@@ -185,6 +196,8 @@ static int covox_open(struct inode *i, struct fd *f)
 	writer_busy = stream_fault = 0;
     covox_pio_opt_in = covox_pio_windows = covox_pio_irqs = covox_pit_deferred_entries = 0;
     covox_pio_ext_windows = covox_pio_ext_irqs = 0;
+    covox_pio_trace = 0;
+    covox_pio_reset_probes();
 	RESTORE_FLAGS(flags);
 	return 0;
 }
@@ -282,13 +295,18 @@ static int covox_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
 		else if(arg <= 1 && (arg || (!covox_trace && !pit_mode && !covox_pio_opt_in))) { fast_mode = arg; rc = 0; }
 	} else if(cmd == COVOX_PIO_WINDOW) {
         if(pcm.running || writer_busy) rc = -EBUSY;
-        else if(arg <= 2 && (!arg || fast_mode)) { covox_pio_opt_in = arg; rc = 0; }
+        else if(arg <= COVOX_PIO_COMPACT && (!arg || fast_mode) &&
+                (arg != COVOX_PIO_COMPACT || pit_mode)) { covox_pio_opt_in = arg; rc = 0; }
+    } else if(cmd == COVOX_PIO_TRACE) {
+        if(pcm.running || writer_busy) rc = -EBUSY;
+        else if(arg <= 1 && (!arg || (fast_mode && pit_mode))) { covox_pio_trace = arg; rc = 0; }
     } else if(cmd == COVOX_TRACE) {
         if(pcm.running || writer_busy) rc = -EBUSY;
         else if(arg <= 1 && (!arg || (fast_mode && !pit_mode))) { covox_trace = arg; rc = 0; }
     } else if(cmd == COVOX_CLOCK) {
         if(pcm.running || covox_used(&pcm) || writer_busy) rc = -EBUSY;
-        else if(arg <= 1 && (!arg || (fast_mode && !covox_trace))) {
+        else if(arg <= 1 && (arg ? (fast_mode && !covox_trace) :
+                (!covox_pio_trace && covox_pio_opt_in != COVOX_PIO_COMPACT))) {
          pit_mode = arg; rate = 4096; rc = 0;
         }
     } else if(cmd == COVOX_RATE) {

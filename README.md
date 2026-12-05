@@ -2,7 +2,7 @@
 
 A lightweight Unix-like operating system project for the Book386 (Book86), based on [Fiwix](https://github.com/mikaku/Fiwix) by Jordi Sanfeliu. The goal is a practical, independently installable system for the original 386SX hardware.
 
-**Development baseline: C7I.** The repository contains the kernel, hardware drivers, selected user-space programs and development tools. It currently requires an existing FiwixOS userland and bootloader; it is not yet a complete standalone distribution. Development is tested in 86Box. Physical Book386 testing is pending.
+**Current development baseline is C7P.** This source tree includes the kernel, drivers, selected guest programs and development tools. It uses an existing FiwixOS installation and bootloader. The results below cover the 40 MHz 386SX profile in 86Box.
 
 ## Supported hardware and capabilities
 
@@ -13,8 +13,16 @@ Target: 40 MHz 386SX, 16 MiB RAM, IDE CompactFlash, VGA, RTL8019AS Ethernet, Yam
 - **Networking:** RTL8019AS/NE2000 ISA Ethernet with lwIP, PnP activation and programmed I/O.
 - **Floating point:** integrated integer-based x87 software emulation for machines without a coprocessor. Hardware 387SX context isolation and exception handling still need work.
 - **FM audio:** native `/dev/opl3` driver, MIDI type 0/1 player, 128-program two-/four-operator FM banks and 47 percussion mappings.
-- **Digital audio:** native `/dev/covox`, interrupt-driven unsigned 8-bit mono PCM, RTC and optional PIT clocks, integer WAV downmix/resampling, volume and dither, bounded buffering and watchdog recovery. 8.192 and 22.05 kHz full-song playback completed in 86Box; Independent capture met the RTC and PIT 8.192 kHz timing targets. Live 22.05 kHz playback under disk load remains above target.
+- **Digital audio** uses the native `/dev/covox` driver for unsigned 8-bit mono PCM. The player converts integer WAV input using downmixing and resampling and supports volume, dither, buffering and watchdog recovery. Playback can use the RTC or the optional PIT clock.
 - **Diagnostics:** kernel and audio regression utilities, emergency keyboard snapshots/abort, `sysdiag`, memory and paging counters.
+
+## What changed from C7I through C7P
+
+- **Buffered WAV reads.** The player can read input in 16 KiB batches. Eligible IDE reads can request two adjacent sectors with one ATA command.
+- **Shorter interruptions during playback.** Compact PIT mode lets the audio timer run during more of disk setup and at the beginning of the primary IDE interrupt. The IDE driver transfers the ready sector, then finishes the request through the kernel's deferred interrupt work.
+- **Simpler disk timeouts.** Each sector of an eligible primary IDE pair gets a deadline checked by the normal kernel timer. Missing disk interrupts still go through status recovery, and an explicit command abort can retry a single sector.
+
+The [development changelog](CHANGELOG.md) records how these changes accumulated and covers the earlier kernel, paging and sound milestones.
 
 ## Build
 
@@ -50,15 +58,18 @@ midiplay /usr/share/midi/gm-audition.mid
 covoxtest 8192
 covoxplay -w song.wav
 covoxplay -p -r 22050 -w song.wav
+covoxplay -p -k -R -r 22050 -w song.wav
 ```
 
-WAV input is integer PCM, mono/stereo, 8/16-bit; default WAV output is 8192 Hz. `-i` enables optional restricted IDE read windows with either fast RTC or PIT playback. `-a` expands those windows to ATA selection and read-completion polling. Higher rates above 22.05 kHz are experimental. Private media is not distributed; import your own. See [audio documentation](tools/book386/audio/README.md) and [C7I test guide](tools/book386/audio/c7i-validation/README.md).
+WAV input accepts 8- or 16-bit integer PCM in mono or stereo. The default output rate is 8192 Hz. `-i` enables restricted IDE read windows with fast RTC or PIT playback, and `-a` extends them to additional ATA polling. Use `-p -k -R` for the compact PIT read path and WAV read-ahead. Rates above 22.05 kHz are experimental. Use your own audio or the project's synthetic fixtures. [Covox setup](tools/book386/audio/COVOX.md) · [FM and MIDI](tools/book386/audio/README.md).
 
 ## Status and roadmap
 
-The kernel, networking, software FPU, FM MIDI and PCM drivers are implemented. C7I passed the guest regression, endurance, CRC and memory-pressure suites in 86Box. Audio fidelity and clock accuracy remain open; the real machine has not yet been tested. Current limitations include root-only sound devices, no OSS `/dev/dsp` or `/dev/mixer`, no native MP3/tracker decoding, and incomplete native 387SX context support. USB and further peripheral support, a lightweight userland and a complete installable system are future work.
+C7P passed the i386 build and host regressions. In 86Box, the concurrent disk CRC matched and the paging test verified every byte of a 16 MiB allocation. The cold 22.05 kHz WAV played all 352,800 samples with zero underruns. Its timing error was **+1.780%** on the emulated clock. Stock 86Box recordings measured **+0.495%** with the WAV cached and **+2.213%** on a cold boot, above the 2% cold target. Physical Book386 validation remains pending.
 
-- [Development changelog](CHANGELOG.md)
+Sound devices currently require root access. The roadmap includes OSS PCM and mixer interfaces, native 387SX context support, other peripherals, additional audio formats and a standalone installable system.
+
+- [C7P validation report](tools/book386/audio/C7P-RESULTS.md)
 - [Audio status and technical validation](tools/book386/audio/AUDIO-STATUS.md)
 - [C7I validation report](tools/book386/audio/C7I-RESULTS.md)
 - [Upstream README](README.upstream.md)

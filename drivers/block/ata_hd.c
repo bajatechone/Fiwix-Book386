@@ -141,6 +141,7 @@ static int setup_transfer(int mode, __dev_t dev, __blk_t block, char *buffer, in
 	drive->xd.buffer = buffer;
 	drive->xd.blksize = blksize;
 	drive->xd.count = 0;
+	drive->xd.read_pair_left = 0;
 
 	if(mode == BLK_READ) {
 #ifdef CONFIG_PCI
@@ -161,16 +162,111 @@ static int setup_transfer(int mode, __dev_t dev, __blk_t block, char *buffer, in
 	}
 }
 
+unsigned int c7j_read_pairs, c7j_read_pair_fallbacks;
+
+/* One command for two sectors already in this request. CHS stays on track. */
+static int can_read_pair(struct ata_drv *drive, struct xfer_data *xd)
+{
+	unsigned int spt = drive->ident.logic_spt;
+
+	if(xd->cmd != ATA_READ_PIO || xd->nrsectors != 1 ||
+	   drive->flags & DRIVE_NO_READ_PAIR || xd->sectors_to_io - xd->count < 2 ||
+	   xd->offset >= 0x0fffffffU || drive->nr_sects <= xd->offset + 1 ||
+	   !covox_pio_expanded_playing()) {
+		return 0;
+	}
+	return (drive->flags & DRIVE_REQUIRES_LBA) ||
+	       (spt > 1 && xd->offset % spt < spt - 1);
+}
+
 static int pio_read(struct ide *ide, struct ata_drv *drive, struct xfer_data *xd)
 {
-	ide->device->xfer_data = xd;
+	int error;
+	int sectors = can_read_pair(drive, xd) ? 2 : xd->nrsectors;
 
-	if(ata_io(ide, drive, xd->offset, xd->nrsectors)) {
+	ide->device->xfer_data = xd;
+	if(ata_io(ide, drive, xd->offset, sectors)) {
 		return -EIO;
 	}
-	ata_set_timeout(ide, WAIT_FOR_DISK, 0);
+	xd->read_pair_left = sectors == 2 && xd->nrsectors == 1 ? 2 : 0;
+	if(xd->read_pair_left) {
+		ata_arm_read_pair_timeout(ide, xd);
+		c7j_read_pairs++;
+	} else if((error = ata_set_timeout(ide, WAIT_FOR_DISK, 0))) {
+		/* A paired read's abort fallback needs a general timer slot. */
+		ide->wait_interrupt = 0;
+		return error;
+	}
 	outport_b(ide->base + ATA_COMMAND, xd->cmd);
 	return 0;
+}
+
+int ata_pio_read_pair_transfer(struct ide *ide, struct xfer_data *xd, int *status)
+{
+	struct ata_drv *drive;
+	int ready;
+	unsigned int window;
+
+	drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
+	/* Acknowledge only the current sector. Reading status after the copy
+	 * could clear an already asserted interrupt for the next sector. */
+	window = ide->irq_timeout ? 0 : covox_pio_begin_extended();
+	*status = inport_b(ide->base + ATA_STATUS);
+	ready = (*status & (ATA_STAT_BSY | ATA_STAT_ERR | ATA_STAT_DWF |
+	                   ATA_STAT_RDY | ATA_STAT_DRQ)) == (ATA_STAT_RDY | ATA_STAT_DRQ);
+	if(ready) {
+		drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer,
+		                        ATA_HD_SECTSIZE / drive->xfer.copy_raw_factor);
+	}
+	covox_pio_end(window);
+	return ready;
+}
+
+int ata_pio_read_pair_error(struct ide *ide, struct xfer_data *xd, int status)
+{
+	struct ata_drv *drive;
+
+	drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
+	drive->flags |= DRIVE_NO_READ_PAIR;
+	xd->read_pair_left = 0;
+	/* Retry only an explicitly aborted command in an idle task file.
+	 * Any sectors already delivered stay committed in this request. */
+	if(!ide->irq_timeout &&
+	   (status & (ATA_STAT_BSY | ATA_STAT_DRQ | ATA_STAT_DWF |
+	              ATA_STAT_RDY | ATA_STAT_ERR)) == (ATA_STAT_RDY | ATA_STAT_ERR) &&
+	   inport_b(ide->base + ATA_ERROR) == ATA_ERR_ABRT) {
+		c7j_read_pair_fallbacks++;
+		return pio_read(ide, drive, xd);
+	}
+	printk("WARNING: %s: two-sector PIO read failed at sector %u\n",
+	       drive->dev_name, xd->offset);
+	return -EIO;
+}
+
+void ata_pio_read_pair_advance(struct xfer_data *xd)
+{
+	xd->count++;
+	xd->offset++;
+	xd->buffer += ATA_HD_SECTSIZE;
+	xd->read_pair_left--;
+}
+
+static int pio_read_pair_end(struct ide *ide, struct ata_drv *drive, struct xfer_data *xd)
+{
+	int status;
+
+	if(!ata_pio_read_pair_transfer(ide, xd, &status)) {
+		return ata_pio_read_pair_error(ide, xd, status);
+	}
+	ata_pio_read_pair_advance(xd);
+	if(xd->read_pair_left) {
+		ata_arm_read_pair_timeout(ide, xd);
+		return 0;
+	}
+	if(xd->count < xd->sectors_to_io) {
+		return pio_read(ide, drive, xd);
+	}
+	return xd->sectors_to_io * ATA_HD_SECTSIZE;
 }
 
 static int pio_read_end(struct ide *ide, struct xfer_data *xd)
@@ -180,6 +276,9 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
     unsigned int window;
 
 	drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
+	if(xd->read_pair_left) {
+		return pio_read_pair_end(ide, drive, xd);
+	}
 
 	if(ide->irq_timeout) {
 		status = inport_b(ide->base + ATA_STATUS);

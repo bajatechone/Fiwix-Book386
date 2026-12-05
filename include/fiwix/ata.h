@@ -165,6 +165,7 @@
 #define DRIVE_HAS_RW_MULTIPLE	0x10
 #define DRIVE_HAS_DMA		0x20
 #define DRIVE_HAS_DATA32	0x40
+#define DRIVE_NO_READ_PAIR	0x80
 
 #define PRDT_MARK_END		0x8000
 #define WAKEUP_AND_RETURN	1
@@ -257,6 +258,7 @@ struct xfer_data {
 	int minor;
 	int datalen;
 	int nrsectors;
+	int read_pair_left;
 	int count;
 	int retries;
 	int max_retries;
@@ -317,6 +319,8 @@ struct ide {
 };
 
 extern struct ide *ide_table;
+extern unsigned int ata_irq14_deferred;
+int ata_irq14_early(void);
 
 void irq_ide0(int, struct sigcontext *);
 void ide0_timer(unsigned int);
@@ -329,7 +333,9 @@ void ata_wait400ns(struct ide *);
 int ata_wait_nobusy(struct ide *);
 int ata_wait_state(struct ide *, unsigned char);
 int ata_io(struct ide *, struct ata_drv *, __off_t, int);
-void ata_set_timeout(struct ide *, int, int);
+int ata_set_timeout(struct ide *, int, int);
+void ata_arm_read_pair_timeout(struct ide *, struct xfer_data *);
+void ata_primary_pair_tick(void);
 void ata_end_request(struct ide *);
 int ata_select_drv(struct ide *, int, int, unsigned char);
 struct ide *get_ide_controller(__dev_t);

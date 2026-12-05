@@ -19,5 +19,8 @@ int ata_hd_write(__dev_t, __blk_t, char *, int);
 int ata_hd_ioctl(struct inode *, struct fd *, int, unsigned int);
 __loff_t ata_hd_llseek(struct inode *, __loff_t);
 int ata_hd_init(struct ide *, struct ata_drv *);
+int ata_pio_read_pair_transfer(struct ide *, struct xfer_data *, int *);
+void ata_pio_read_pair_advance(struct xfer_data *);
+int ata_pio_read_pair_error(struct ide *, struct xfer_data *, int);
 
 #endif /* _FIWIX_ATA_HD_H */

@@ -23,6 +23,7 @@
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
 #include <fiwix/covox.h>
+#include <fiwix/ata.h>
 
 /*
  * timer.c implements a callout table using a singly linked list.
@@ -121,7 +122,7 @@ static void do_del_callout(struct callout *c)
 	}
 }
 
-void add_callout(struct callout_req *creq, unsigned int ticks)
+int add_callout(struct callout_req *creq, unsigned int ticks)
 {
 	unsigned int flags;
 	struct callout *c, **tmp;
@@ -132,7 +133,7 @@ void add_callout(struct callout_req *creq, unsigned int ticks)
 	if(!(c = get_free_callout())) {
 		printk("WARNING: %s(): no more callout slots!\n", __FUNCTION__);
 		RESTORE_FLAGS(flags);
-		return;
+		return -ENOMEM;
 	}
 
 	/* setup the new callout */
@@ -157,6 +158,7 @@ void add_callout(struct callout_req *creq, unsigned int ticks)
 		*tmp = c;
 	}
 	RESTORE_FLAGS(flags);
+	return 0;
 }
 
 void del_callout(struct callout_req *creq)
@@ -335,6 +337,7 @@ void irq_timer_bh(struct sigcontext *sc)
 		current->cpu_count = 0;
 		need_resched = 1;
 	}
+	ata_primary_pair_tick();
 }
 
 void do_callouts_bh(struct sigcontext *sc)
