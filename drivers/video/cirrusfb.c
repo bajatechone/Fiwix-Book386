@@ -31,6 +31,8 @@
 static unsigned int selected_bank;
 static int scroll_enabled;
 static int fill_enabled;
+static unsigned int glyph_source;
+static unsigned char glyph_vga_colors[2];
 
 int cirrusfb_is_gd5428(void)
 {
@@ -267,4 +269,112 @@ void cirrusfb_clear_scrolled(unsigned int offset, unsigned int count)
 		return;
 	}
 	cirrusfb_clear(offset, count);
+}
+
+/* Screen-to-screen color expansion consumes one bitmap byte per 8-pixel row. */
+static int blt_glyph(unsigned int dst, unsigned int src, unsigned int rows,
+		     unsigned short fg, unsigned short bg)
+{
+	if(!blt_idle()) {
+		return 0;
+	}
+	blt_word(0x20, 15);
+	blt_word(0x22, rows - 1);
+	blt_word(0x24, video.fb_pitch);
+	blt_word(0x26, 1);
+	blt_word(0x28, dst);
+	blt_reg(0x2a, dst >> 16);
+	blt_word(0x2c, src);
+	blt_reg(0x2e, src >> 16);
+	blt_reg(0x2f, 0);
+	blt_reg(0, bg);
+	blt_reg(1, fg);
+	blt_reg(0x10, bg >> 8);
+	blt_reg(0x11, fg >> 8);
+	blt_reg(0x30, 0x90); /* Color expansion, 16-bit output. */
+	blt_reg(0x32, BLT_COPY);
+	blt_reg(BLT_STATUS, BLT_START);
+	return blt_idle();
+}
+
+static int write_glyph(unsigned int dst, const unsigned char *bitmap, unsigned int rows,
+		       unsigned short fg, unsigned short bg)
+{
+	unsigned int flags;
+	unsigned char packed[16] = { 0 };
+	int ok;
+
+	memcpy_b(packed, bitmap, rows);
+	SAVE_FLAGS(flags); CLI();
+	cirrusfb_transfer(glyph_source, packed, sizeof(packed), 0, video.memsize);
+	ok = blt_glyph(dst, glyph_source, rows, fg, bg);
+	if(!ok) {
+		blt_reg(BLT_STATUS, BLT_RESET);
+		blt_reg(BLT_STATUS, 0);
+		glyph_source = 0;
+		scroll_enabled = fill_enabled = 0;
+	}
+	/* GR0/GR1 also control CPU writes through the VGA aperture. */
+	blt_reg(0, glyph_vga_colors[0]);
+	blt_reg(1, glyph_vga_colors[1]);
+	RESTORE_FLAGS(flags);
+	return ok;
+}
+
+int cirrusfb_enable_glyphs(void)
+{
+	const unsigned char sample[16] = {
+		0xa5, 0x3c, 0x11, 0xee, 0x80, 0x01, 0x42, 0xbd,
+		0x00, 0xff, 0x7f, 0x81, 0x24, 0x5a, 0xc3, 0x09
+	};
+	const unsigned short fg = 0xb46e, bg = 0x29d3;
+	unsigned short actual[8], ink, paper;
+	unsigned int pass, x, y, offset;
+	int ok = 1;
+
+	if(video.fb_pitch < 32 || video.fb_size < 16 * video.fb_pitch ||
+	   video.fb_size + video.fb_pitch + 16 > video.memsize) {
+		return 0;
+	}
+	/* The scroll clear seed occupies the first off-screen scanline. */
+	glyph_source = video.fb_size + video.fb_pitch;
+	outport_b(VGA_GC_INDEX, 0);
+	glyph_vga_colors[0] = inport_b(VGA_GC_INDEX + 1);
+	outport_b(VGA_GC_INDEX, 1);
+	glyph_vga_colors[1] = inport_b(VGA_GC_INDEX + 1);
+
+	/* Consecutive jobs must leave CPU uploads and software drawing usable. */
+	for(pass = 0; pass < 2 && ok; pass++) {
+		ink = pass ? bg : fg;
+		paper = pass ? fg : bg;
+		ok = write_glyph(pass * 16, sample, sizeof(sample), ink, paper);
+		for(y = 0; y < sizeof(sample) && ok; y++) {
+			offset = y * video.fb_pitch + pass * 16;
+			cirrusfb_transfer(offset, 0, sizeof(actual), (unsigned char *)actual, video.fb_size);
+			for(x = 0; x < 8; x++) {
+				if(actual[x] != ((sample[y] & (0x80 >> x)) ? ink : paper)) {
+					ok = 0;
+					break;
+				}
+			}
+		}
+	}
+	for(y = 0; y < sizeof(sample); y++) {
+		cirrusfb_clear(y * video.fb_pitch, 32);
+	}
+	if(!ok) {
+		glyph_source = 0;
+	}
+	return ok;
+}
+
+int cirrusfb_draw_glyph(unsigned int dst, const unsigned char *bitmap,
+			unsigned int rows, unsigned short fg, unsigned short bg)
+{
+	if(!glyph_source || !rows || rows > 16 || dst >= (unsigned int)video.fb_size ||
+	   (dst % video.fb_pitch) > (unsigned int)video.fb_pitch - 16 ||
+	   (rows - 1) * video.fb_pitch + 16 > (unsigned int)video.fb_size - dst) {
+		return 0;
+	}
+	return write_glyph(dst, bitmap, rows, fg, bg);
 }

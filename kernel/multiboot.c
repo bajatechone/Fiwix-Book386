@@ -49,6 +49,7 @@ static struct kernel_params_value kparamval_table[] = {
 	   }
 	},
 	{ "gd5428_blt", { 0 }, { 0 } },
+	{ "gd5428_glyphs", { 0 }, { 0 } },
 	{ "ide_nodma",
 	   { 0 },
 	   { 0 }
@@ -149,6 +150,10 @@ static int check_param(struct kernel_params_value *kpv, const char *value)
 			}
 		}
 		return 1;
+	}
+	if(!strcmp(kpv->name, "gd5428_glyphs")) {
+		kparms.flags |= KPARMS_GD5428_GLYPHS;
+		return 0;
 	}
 	if(!strcmp(kpv->name, "gd5428_blt")) {
 		kparms.flags |= KPARMS_GD5428_BLT;

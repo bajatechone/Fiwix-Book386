@@ -11,4 +11,8 @@ void cirrusfb_write(unsigned int, const unsigned char *, unsigned int);
 void cirrusfb_clear_scrolled(unsigned int, unsigned int);
 void cirrusfb_clear(unsigned int, unsigned int);
 
+int cirrusfb_enable_glyphs(void);
+int cirrusfb_draw_glyph(unsigned int, const unsigned char *, unsigned int,
+			unsigned short, unsigned short);
+
 #endif

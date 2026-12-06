@@ -22,11 +22,19 @@ Standard VGA text mode is the default. The optional **GD5428 VBE
 ISA card. A rebuilt GRUB stage2 selects the banked VBE 1.2 mode, and
 the kernel draws through the card's 64 KiB window.
 
-Add `gd5428_blt` to the VBE boot entry for fast scrolling. After passing
-startup checks, the card moves the pixels already in video memory and
-clears the exposed row. Fiwix still draws new characters in software.
-In 86Box, 32 scroll operations took 1.08 seconds on the emulated 40 MHz
-386SX. Full-text throughput and physical hardware performance remain open.
+For **fast text and scroll**, use the patched GRUB stage2, select VBE
+mode `0x111` with `vbeset 0x111`, and add `gd5428_blt gd5428_glyphs`
+to that entry's kernel line. Leave the standard VGA entry as the default.
+With `gd5428_blt` alone, the card scrolls and clears rows while the CPU
+draws new characters.
+
+With `gd5428_glyphs`, the card expands each 8×16 monochrome character
+into RGB565 pixels in video RAM. The driver restores the VGA registers
+used by CPU writes after each draw to prevent alternating blank pixel rows.
+The kernel checks the output before enabling acceleration and falls back
+to software if the check fails or the engine times out. Clean text and
+scrolling were verified in 86Box. Physical hardware validation and a
+corrected text-throughput benchmark are pending.
 
 The [graphics setup guide](docs/video/book386-gd5428.md) covers the 86Box
 adapter, GRUB installation, optional boot entries and the separate V20

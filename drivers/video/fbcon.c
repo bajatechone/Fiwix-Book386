@@ -123,6 +123,9 @@ static void draw_banked_glyph(unsigned int offset, const unsigned char *ch, int 
 
 	set_color(&fg, get_fg_color(color));
 	set_color(&bg, get_bg_color(color));
+	if(ch != cursor_shape && cirrusfb_draw_glyph(offset, ch, video.fb_char_height, fg, bg)) {
+		return;
+	}
 	for(y = 0; y < video.fb_char_height; y++, offset += video.fb_pitch) {
 		if(ch == cursor_shape && !ch[y]) {
 			continue;
@@ -683,6 +686,11 @@ void fbcon_init(void)
 				printk("fbcon: GD5428 scroll copy self-test failed. Using software.\n");
 			}
 		}
+	}
+
+	if((video.flags & VPF_BANKED_FB) && (kparms.flags & KPARMS_GD5428_GLYPHS)) {
+		printk("fbcon: GD5428 glyph expansion self-test %s.\n",
+			cirrusfb_enable_glyphs() ? "passed" : "failed; using software");
 	}
 
 	/* some parameters already set in multiboot.c */
