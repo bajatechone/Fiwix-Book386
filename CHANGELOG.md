@@ -2,6 +2,13 @@
 
 Development milestones, newest first. Detailed benchmark data belongs in the linked validation reports. None of these builds has been validated on physical Book386 hardware yet.
 
+## C9 — GD5428 banked framebuffer console
+
+- Boot GD5428 banked VBE 1.2 on the 386SX with a rebuilt GRUB stage2. Keep standard VGA as the normal boot choice.
+- Use BIOS scanline pitch for console drawing and fix erasing across rows, right-edge deletion, and clearing the exposed text row on scroll.
+- Enable on-card scroll copies and clearing with `gd5428_blt` after startup checks. After a timeout, repaint from the text buffer and continue in software.
+- Keep the Bochs V20 software glyph experiment opt-in and add Book386 CPU profile reporting. [Graphics setup and results](docs/video/book386-gd5428.md)
+
 ## C8 — swap on the main disk
 
 - Fiwix can use a reserved 64 MiB `/swapfile` on the ext2 root partition. It keeps track of the file's disk blocks at activation and uses them directly when it needs to move data out of RAM. The existing swap partition option still works.

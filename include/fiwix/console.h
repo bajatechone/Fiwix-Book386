@@ -83,6 +83,7 @@
 
 #define VPF_VGA			0x01	/* VGA text mode */
 #define VPF_VESAFB		0x02	/* x86 framebuffer */
+#define VPF_BANKED_FB		0x08	/* Cirrus banked framebuffer */
 #define VPF_CURSOR_ON		0x04	/* draw cursor */
 
 #define ON			1

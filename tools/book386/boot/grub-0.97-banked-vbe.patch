@@ -1,0 +1,175 @@
+--- a/stage2/builtins.c
++++ b/stage2/builtins.c
+@@ -297,17 +297,19 @@
+       break;
+ 
+     case KERNEL_TYPE_MULTIBOOT:
+-      /* Multiboot */
+-	  
+-	  /* Switch to graphics mode if requested.  */
+-	  if ( (mbi.flags & MB_INFO_VIDEO_INFO) != 0 )
+-         if (set_vbe_mode (mbi.vbe_mode | (1 << 14)) != 0x004F)
+-         {
+-			grub_printf (" Switching to VBE Mode 0x%x failed.\n", mbi.vbe_mode);
+-			errnum = ERR_BOOT_COMMAND;
+-			return 1;
+-         }
+-
++      if (mbi.flags & MB_INFO_VIDEO_INFO)
++        {
++          unsigned short mode = mbi.vbe_mode;
++          if (mbi_vbe_mode_info.mode_attributes & 0x0080)
++            mode |= 0x4000;
++          if (set_vbe_mode (mode) != 0x004F)
++            {
++              grub_printf (" Switching to VBE Mode 0x%x failed.\n", mode);
++              errnum = ERR_BOOT_COMMAND;
++              return 1;
++            }
++          mbi.vbe_mode = mode;
++        }
+       multi_boot ((int) entry_addr, (int) &mbi);
+       break;
+ 
+@@ -4955,7 +4957,7 @@
+ 		return 1;
+ 	}
+ 
+-	if (mbi_vbe_controller.version < 0x0200)
++	if (mbi_vbe_controller.version < 0x0102)
+ 	{
+ 		grub_printf (" VBE version %d.%d is not supported.\n",
+ 		(int) (mbi_vbe_controller.version >> 8),
+@@ -4963,7 +4965,16 @@
+ 		return 1;
+ 	}
+ 
+-	if (get_vbe_mode_info (mode_number, &mbi_vbe_mode_info) != 0x004F || (mbi_vbe_mode_info.mode_attributes & 0x0091) != 0x0091)
++	grub_memset (&mbi_vbe_mode_info, 0, sizeof (mbi_vbe_mode_info));
++	if (mode_number < 0x100 || mode_number >= 0x4000
++	    || get_vbe_mode_info (mode_number, &mbi_vbe_mode_info) != 0x004F
++	    || (mbi_vbe_mode_info.mode_attributes & 0x0011) != 0x0011
++	    || (!(mbi_vbe_mode_info.mode_attributes & 0x0080)
++	        && ((mbi_vbe_mode_info.win_a_attributes & 7) != 7
++	            || mbi_vbe_mode_info.win_a_segment != 0xa000
++	            || mbi_vbe_mode_info.win_size != 64
++	            || mbi_vbe_mode_info.memory_model != 6
++	            || mbi_vbe_mode_info.bits_per_pixel != 16)))
+ 	{
+ 		grub_printf (" Mode 0x%x is not supported.\n", mode_number);
+ 		return 1;
+--- a/stage2/asm.S
++++ b/stage2/asm.S
+@@ -98,7 +98,7 @@
+ 	.string VERSION
+ VARIABLE(config_file)
+ #ifndef STAGE1_5
+-	.string "/boot/grub/menu.lst"
++	.string "/grub/menu.lst"
+ #else   /* STAGE1_5 */
+ 	.long	0xffffffff
+ 	.string "/boot/grub/stage2"
+--- a/stage2/char_io.c
++++ b/stage2/char_io.c
+@@ -103,9 +103,14 @@
+ char *
+ convert_to_ascii (char *buf, int c,...)
+ {
+-  unsigned long num = *((&c) + 1), mult = 10;
++  __builtin_va_list args;
++  unsigned long num, mult = 10;
+   char *ptr = buf;
+ 
++  __builtin_va_start (args, c);
++  num = __builtin_va_arg (args, unsigned long);
++  __builtin_va_end (args);
++
+ #ifndef STAGE1_5
+   if (c == 'x' || c == 'X')
+     mult = 16;
+@@ -152,10 +157,10 @@
+ void
+ grub_printf (const char *format,...)
+ {
+-  int *dataptr = (int *) &format;
++  __builtin_va_list args;
+   char c, str[16];
+   
+-  dataptr++;
++  __builtin_va_start (args, format);
+ 
+   while ((c = *(format++)) != 0)
+     {
+@@ -170,21 +175,22 @@
+ 	  case 'X':
+ #endif
+ 	  case 'u':
+-	    *convert_to_ascii (str, c, *((unsigned long *) dataptr++)) = 0;
++	    *convert_to_ascii (str, c, __builtin_va_arg (args, unsigned long)) = 0;
+ 	    grub_putstr (str);
+ 	    break;
+ 
+ #ifndef STAGE1_5
+ 	  case 'c':
+-	    grub_putchar ((*(dataptr++)) & 0xff);
++	    grub_putchar (__builtin_va_arg (args, int) & 0xff);
+ 	    break;
+ 
+ 	  case 's':
+-	    grub_putstr ((char *) *(dataptr++));
++	    grub_putstr (__builtin_va_arg (args, char *));
+ 	    break;
+ #endif
+ 	  }
+     }
++  __builtin_va_end (args);
+ }
+ 
+ #ifndef STAGE1_5
+@@ -193,11 +199,11 @@
+ {
+   /* XXX hohmuth
+      ugly hack -- should unify with printf() */
+-  int *dataptr = (int *) &format;
++  __builtin_va_list args;
+   char c, *ptr, str[16];
+   char *bp = buffer;
+ 
+-  dataptr++;
++  __builtin_va_start (args, format);
+ 
+   while ((c = *format++) != 0)
+     {
+@@ -207,7 +213,7 @@
+ 	switch (c = *(format++))
+ 	  {
+ 	  case 'd': case 'u': case 'x':
+-	    *convert_to_ascii (str, c, *((unsigned long *) dataptr++)) = 0;
++	    *convert_to_ascii (str, c, __builtin_va_arg (args, unsigned long)) = 0;
+ 
+ 	    ptr = str;
+ 
+@@ -215,12 +221,12 @@
+ 	      *bp++ = *(ptr++); /* putchar(*(ptr++)); */
+ 	    break;
+ 
+-	  case 'c': *bp++ = (*(dataptr++))&0xff;
+-	    /* putchar((*(dataptr++))&0xff); */
++	  case 'c': *bp++ = __builtin_va_arg (args, int)&0xff;
++	    /* putchar(__builtin_va_arg (args, int)&0xff); */
+ 	    break;
+ 
+ 	  case 's':
+-	    ptr = (char *) (*(dataptr++));
++	    ptr = __builtin_va_arg (args, char *);
+ 
+ 	    while ((c = *ptr++) != 0)
+ 	      *bp++ = c; /* putchar(c); */
+@@ -228,6 +234,7 @@
+ 	  }
+     }
+ 
++  __builtin_va_end (args);
+   *bp = 0;
+   return bp - buffer;
+ }

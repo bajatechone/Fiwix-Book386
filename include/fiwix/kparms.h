@@ -14,6 +14,8 @@
 #define CMDL_NUM_VALUES	30	/* max. values of cmdline parameter */
 
 #define KPARMS_IDE_NODMA	0x01	/* disable DMA in all ATA drives */
+#define KPARMS_BOOK386_386SX40 0x04 /* declared CPU profile, for reporting only */
+#define KPARMS_GD5428_BLT 0x08 /* test on-card framebuffer scroll copies */
 #define KPARMS_PS2_NORESET	0x02	/* disable PS/2 controller reset */
 
 struct kernel_params {

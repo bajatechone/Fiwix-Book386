@@ -118,7 +118,17 @@ int data_proc_cmdline(char *buffer, __pid_t pid)
 
 int data_proc_cpuinfo(char *buffer, __pid_t pid)
 {
-	int size;
+	int size, book386_profile;
+	const char *model_name, *fpu_mode;
+
+	book386_profile = !cpu_table.has_cpuid && cpu_table.family == 3 &&
+			  (kparms.flags & KPARMS_BOOK386_386SX40);
+	model_name = cpu_table.model_name;
+	if(book386_profile) {
+		model_name = "386SX-40 (Book386 boot profile)";
+	} else if(!model_name || !*model_name) {
+		model_name = cpu_table.family == 3 ? "80386 (variant unknown)" : "unknown";
+	}
 
 	size = sprintk(buffer, "processor       : 0\n");
 	size += sprintk(buffer + size, "cpu family      : %d86\n", cpu_table.family <= 6 ? cpu_table.family : 6);
@@ -131,26 +141,46 @@ int data_proc_cpuinfo(char *buffer, __pid_t pid)
 	if(cpu_table.vendor_id) {
 		size += sprintk(buffer + size, "vendor_id       : %s\n", cpu_table.vendor_id);
 	}
-	if(cpu_table.model_name) {
-		size += sprintk(buffer + size, "model name      : %s\n", cpu_table.model_name);
-	}
+	size += sprintk(buffer + size, "model name      : %s\n", model_name);
 	if(cpu_table.stepping >= 0) {
 		size += sprintk(buffer + size, "stepping        : %d\n", cpu_table.stepping);
 	} else {
 		size += sprintk(buffer + size, "stepping        : unknown\n");
 	}
 
-	size += sprintk(buffer + size, "cpu MHz         : ");
 	if(cpu_table.hz) {
-		size += sprintk(buffer + size, "%d.%d\n", (cpu_table.hz / 1000000), ((cpu_table.hz % 1000000) / 100000));
+		size += sprintk(buffer + size, "cpu MHz         : %d.%d\n",
+				cpu_table.hz / 1000000, (cpu_table.hz % 1000000) / 100000);
+		size += sprintk(buffer + size, "clock source    : measured (TSC)\n");
+	} else if(book386_profile) {
+		size += sprintk(buffer + size, "cpu MHz         : 40.0\n");
+		size += sprintk(buffer + size, "clock source    : Book386 boot profile (nominal)\n");
 	} else {
-		size += sprintk(buffer + size, "unknown\n");
+		size += sprintk(buffer + size, "cpu MHz         : unknown\n");
+	}
+	if(book386_profile) {
+		size += sprintk(buffer + size, "data bus bits   : 16\n");
+		size += sprintk(buffer + size, "phys addr bits  : 24\n");
 	}
 	if(cpu_table.cache) {
 		size += sprintk(buffer + size, "cache size      : %s\n", cpu_table.cache);
 	}
+
 	size += sprintk(buffer + size, "cpuid           : %s\n", cpu_table.has_cpuid ? "yes" : "no");
 	size += sprintk(buffer + size, "fpu             : %s\n", cpu_table.has_fpu ? "yes" : "no");
+
+	fpu_mode = cpu_table.has_fpu ? "hardware" : "unavailable";
+#ifdef CONFIG_MATH_EMULATION
+	if(!cpu_table.has_fpu) {
+		fpu_mode = "software x87 emulation";
+	}
+#endif
+	size += sprintk(buffer + size, "fpu mode        : %s\n", fpu_mode);
+#ifdef CONFIG_386_COMPAT
+	if(cpu_table.family == 3) {
+		size += sprintk(buffer + size, "386 compatibility: user-space CMPXCHG emulation\n");
+	}
+#endif
 	size += get_cpu_flags(buffer + size);
 	return size;
 }

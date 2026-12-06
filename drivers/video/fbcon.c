@@ -7,6 +7,8 @@
  */
 
 #include <fiwix/asm.h>
+#include <fiwix/cirrusfb.h>
+#include <fiwix/kparms.h>
 #include <fiwix/fb.h>
 #include <fiwix/fbcon.h>
 #include <fiwix/font.h>
@@ -17,11 +19,18 @@
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
 
+#ifdef __GNUC__
+#include "book386gfx/fbcon_v20.h"
+#pragma weak fbcon_v20_glyph
+static int use_v20_glyphs;
+#endif
+
 #define SPACE_CHAR	32
 
 unsigned char *font_data;
 unsigned char *cursor_shape;
 static unsigned char screen_is_off = 0;
+static int banked_scroll_in_progress;
 
 /* RGB colors */
 static int color_table[] = {
@@ -98,15 +107,53 @@ static void set_color(void *addr, int color)
 	}
 }
 
+static void clear_pixels(unsigned char *addr, unsigned int offset, unsigned int count)
+{
+	if(video.flags & VPF_BANKED_FB) {
+		cirrusfb_clear(offset, count);
+	} else {
+		memset_b(addr + offset, 0, count);
+	}
+}
+
+static void draw_banked_glyph(unsigned int offset, const unsigned char *ch, int color)
+{
+	unsigned short row[8], fg, bg;
+	int x, y;
+
+	set_color(&fg, get_fg_color(color));
+	set_color(&bg, get_bg_color(color));
+	for(y = 0; y < video.fb_char_height; y++, offset += video.fb_pitch) {
+		if(ch == cursor_shape && !ch[y]) {
+			continue;
+		}
+		for(x = 0; x < 8; x++) {
+			row[x] = ch[y] & (0x80 >> x) ? fg : bg;
+		}
+		cirrusfb_write(offset, (const unsigned char *)row, sizeof(row));
+	}
+}
+
 static void draw_glyph(unsigned char *addr, int x, int y, unsigned char *ch, int color)
 {
 	int n, b, offset;
 
-	if(screen_is_off) {
+	if(screen_is_off || x < 0 || y < 0 || x >= video.columns || y >= video.lines) {
 		return;
 	}
 
-	offset = (y * video.fb_linesize) + (x * video.fb_bpp);
+	offset = y * video.fb_linesize + x * video.fb_char_width * video.fb_pixelwidth;
+	if(video.flags & VPF_BANKED_FB) {
+		draw_banked_glyph(offset, ch, color);
+		return;
+	}
+#ifdef __GNUC__
+	if(use_v20_glyphs && ch != cursor_shape &&
+	   !fbcon_v20_glyph(addr, video.fb_size, video.fb_pitch, offset, ch,
+			   video.fb_char_height, get_fg_color(color), get_bg_color(color))) {
+		return;
+	}
+#endif
 	addr += offset;
 
 	for(n = 0; n < video.fb_char_height; n++) {
@@ -133,7 +180,7 @@ static void draw_glyph(unsigned char *addr, int x, int y, unsigned char *ch, int
 				b--;
 			} while(b >= 0);
 		}
-		addr += (video.fb_width - video.fb_char_width) * video.fb_pixelwidth;
+		addr += video.fb_pitch - video.fb_char_width * video.fb_pixelwidth;
 	}
 }
 
@@ -226,7 +273,7 @@ void fbcon_delete_char(struct vconsole *vc)
 	n = vc->x;
 
 	while(n < vc->columns) {
-		sch = screen[soffset + 1];
+		sch = n + 1 < vc->columns ? screen[soffset + 1] : BLANK_MEM;
 		if(vc->flags & CONSOLE_HAS_FOCUS) {
 			if(sch & 0xFF) {
 				ch = &font_data[(sch & 0xFF) * video.fb_char_height];
@@ -239,7 +286,6 @@ void fbcon_delete_char(struct vconsole *vc)
 		soffset++;
 		n++;
 	}
-	memset_w(screen + soffset, BLANK_MEM, 1);
 }
 
 void fbcon_update_curpos(struct vconsole *vc)
@@ -286,36 +332,23 @@ void fbcon_get_curpos(struct vconsole *vc)
 
 void fbcon_write_screen(struct vconsole *vc, int from, int count, short int color)
 {
-	int n, n2, lines, columns, x, y;
+	int cell, x, y;
 	unsigned char *vidmem, *ch;
-	short int *screen;
 
-	screen = vc->screen;
-	if(!(vc->flags & CONSOLE_HAS_FOCUS)) {
-		memset_w(screen + from, color, count);
-		return;
-	}
-
-	vidmem = vc->vidmem;
-	ch = &font_data[SPACE_CHAR * video.fb_char_height];
-	x = from % vc->columns;
-	y = from / vc->columns;
-	lines = count / vc->columns;
-	columns = x + count;
-	if(!lines) {
-		lines = 1;
-	}
-	if(!columns) {
-		columns = vc->columns;
-	}
-	for(n = 0; n < lines; n++) {
-		for(n2 = x; n2 < columns; n2++) {
-			draw_glyph(vidmem, n2, y + n, ch, color >> 8);
+	if(vc->flags & CONSOLE_HAS_FOCUS) {
+		vidmem = vc->vidmem;
+		ch = &font_data[SPACE_CHAR * video.fb_char_height];
+		x = from % vc->columns;
+		y = from / vc->columns;
+		for(cell = 0; cell < count; cell++) {
+			draw_glyph(vidmem, x, y, ch, color >> 8);
+			if(++x == vc->columns) {
+				x = 0;
+				y++;
+			}
 		}
-		x = 0;
-		columns = vc->columns;
 	}
-	memset_w(screen + from, color, count);
+	memset_w(vc->screen + from, color, count);
 }
 
 void fbcon_blank_screen(struct vconsole *vc)
@@ -331,9 +364,62 @@ void fbcon_blank_screen(struct vconsole *vc)
 		return;
 	}
 
-	memset_b(vidmem, 0, video.fb_size);
+	clear_pixels(vidmem, 0, video.fb_size);
 	vc->flags |= CONSOLE_BLANKED;
 	fbcon_show_cursor(vc, OFF);
+}
+
+static int fbcon_banked_scroll(struct vconsole *vc, int top, int mode)
+{
+	unsigned int row_bytes, rows, start, count, y, cell;
+	int result;
+
+	if(!(video.flags & VPF_BANKED_FB) || !(kparms.flags & KPARMS_GD5428_BLT) ||
+	   !(vc->flags & CONSOLE_HAS_FOCUS) || (vc->flags & CONSOLE_BLANKED) ||
+	   screen_is_off || video.buf_top || top >= vc->lines - 1) {
+		return 0;
+	}
+	row_bytes = video.fb_linesize;
+	rows = (vc->lines - top - 1) * video.fb_char_height;
+	start = top * row_bytes;
+	banked_scroll_in_progress = 1;
+	if(video.flags & VPF_CURSOR_ON) {
+		remove_cursor(vc);
+	}
+	if(mode == SCROLL_UP) {
+		result = cirrusfb_copy_rows(start, start + row_bytes, rows);
+	} else {
+		result = cirrusfb_copy_rows(start + row_bytes, start, rows);
+	}
+	if(!result) {
+		banked_scroll_in_progress = 0;
+		return 0;
+	}
+
+	count = vc->columns * (vc->lines - top - 1);
+	cell = top * vc->columns;
+	if(mode == SCROLL_UP) {
+		memcpy_w(vc->screen + cell, vc->screen + cell + vc->columns, count);
+		cell += count;
+		start += rows * video.fb_pitch;
+		if(vc->cursor_y) {
+			vc->cursor_y--;
+		}
+	} else {
+		for(y = vc->lines - 1; y > (unsigned int)top; y--) {
+			memcpy_w(vc->screen + y * vc->columns,
+				 vc->screen + (y - 1) * vc->columns, vc->columns);
+		}
+	}
+	memset_w(vc->screen + cell, BLANK_MEM, vc->columns);
+	if(result > 0) {
+		cirrusfb_clear_scrolled(start, row_bytes);
+	} else {
+		/* The copy may be partial. Repaint from the updated text buffer. */
+		fbcon_restore_screen(vc);
+	}
+	banked_scroll_in_progress = 0;
+	return 1;
 }
 
 void fbcon_scroll_screen(struct vconsole *vc, int top, int mode)
@@ -348,6 +434,12 @@ void fbcon_scroll_screen(struct vconsole *vc, int top, int mode)
 
 	if(!top) {
 		top = vc->top;
+	}
+	if(top < 0 || top >= vc->lines || (mode != SCROLL_UP && mode != SCROLL_DOWN)) {
+		return;
+	}
+	if(fbcon_banked_scroll(vc, top, mode)) {
+		return;
 	}
 	switch(mode) {
 		case SCROLL_UP:
@@ -371,7 +463,7 @@ void fbcon_scroll_screen(struct vconsole *vc, int top, int mode)
 				}
 				if(!screen_is_off) {
 					count = video.fb_pitch * video.fb_char_height;
-					memset_l(vidmem + (vc->lines - 1) * count, 0, count / sizeof(unsigned int));
+					clear_pixels(vidmem, (vc->lines - 1) * count, count);
 				}
 			}
 			count = vc->columns * (vc->lines - top - 1);
@@ -381,7 +473,7 @@ void fbcon_scroll_screen(struct vconsole *vc, int top, int mode)
 				vc->cursor_y--;
 			}
 			memcpy_w(screen + soffset, screen + top, count);
-			memset_w(screen + soffset + count, BLANK_MEM, top);
+			memset_w(screen + soffset + count, BLANK_MEM, vc->columns);
 			break;
 		case SCROLL_DOWN:
 			for(y = vc->lines - 2; y >= top; y--) {
@@ -406,7 +498,7 @@ void fbcon_scroll_screen(struct vconsole *vc, int top, int mode)
 			}
 			if((vc->flags & CONSOLE_HAS_FOCUS) && !screen_is_off) {
 				count = video.fb_pitch * video.fb_char_height;
-				memset_l(vidmem + (top * count), 0, count / sizeof(unsigned int));
+				clear_pixels(vidmem, top * count, count);
 			}
 			memset_w(screen + (top * vc->columns), BLANK_MEM, vc->columns);
 			break;
@@ -424,7 +516,7 @@ void fbcon_restore_screen(struct vconsole *vc)
 	screen = vc->screen;
 
 	if(!screen_is_off && !video.buf_top) {
-		memset_b(vidmem, 0, video.fb_size);
+		clear_pixels(vidmem, 0, video.fb_size);
 	}
 	for(y = 0; y < video.lines; y++) {
 		for(x = 0; x < vc->columns; x++) {
@@ -557,7 +649,7 @@ void fbcon_cursor_blink(unsigned int arg)
 		return;
 	}
 
-	if(video.flags & VPF_CURSOR_ON && !screen_is_off) {
+	if(video.flags & VPF_CURSOR_ON && !screen_is_off && !banked_scroll_in_progress) {
 		if(blink_on) {
 			draw_cursor(vc);
 		} else {
@@ -573,8 +665,25 @@ void fbcon_cursor_blink(unsigned int arg)
 void fbcon_init(void)
 {
 	struct fbcon_font_desc *font_desc;
+	int scroll;
 
-	map_kaddr(kpage_dir, (unsigned int)video.address, (unsigned int)video.address + video.memsize, 0, PAGE_PRESENT | PAGE_RW);
+	map_kaddr(kpage_dir, (unsigned int)video.address, (unsigned int)video.address +
+		  ((video.flags & VPF_BANKED_FB) ? CIRRUS_FB_WINDOW : video.memsize),
+		  0, PAGE_PRESENT | PAGE_RW);
+	if(video.flags & VPF_BANKED_FB) {
+		cirrusfb_init();
+		if(kparms.flags & KPARMS_GD5428_BLT) {
+			scroll = cirrusfb_enable_scroll();
+			if(scroll) {
+				printk("fbcon: GD5428 VRAM scroll copy passed self-test.\n");
+				if(scroll == 2) {
+					printk("fbcon: GD5428 VRAM clear passed self-test.\n");
+				}
+			} else {
+				printk("fbcon: GD5428 scroll copy self-test failed. Using software.\n");
+			}
+		}
+	}
 
 	/* some parameters already set in multiboot.c */
 
@@ -597,4 +706,14 @@ void fbcon_init(void)
 	}
 	font_data = font_desc->data;
 	cursor_shape = font_desc->cursorshape;
+#ifdef __GNUC__
+	/* Use the existing BGA mapping and format, never a synthetic bank profile. */
+	use_v20_glyphs = fbcon_v20_glyph && !strcmp((char *)video.signature, "BGA") &&
+			video.fb_bpp == 32 && video.fb_char_width == 8 &&
+			video.fb_char_height == font_desc->height && video.address &&
+			video.memsize >= video.fb_size && video.fb_size > 0;
+	if(use_v20_glyphs) {
+		printk("fbcon: Book386 V20 software glyphs enabled.\n");
+	}
+#endif
 }

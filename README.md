@@ -2,7 +2,7 @@
 
 Fiwix-Book386 adapts Fiwix, a small Unix-like operating system by Jordi Sanfeliu, for the Book386 laptop. This repository builds the kernel and console tools for an existing bootable FiwixOS disk image. [Upstream Fiwix](https://github.com/mikaku/Fiwix)
 
-**The `book386` branch includes C8 OSS playback.** The console and audio results come from 86Box.
+**The `book386` branch includes C8 OSS playback and the C9 GD5428 framebuffer console.** The console and audio results come from 86Box.
 
 ## What it can do
 
@@ -14,6 +14,29 @@ Fiwix-Book386 adapts Fiwix, a small Unix-like operating system by Jordi Sanfeliu
 - Let an Open Sound System (OSS) player send uncompressed audio through `/dev/dsp` and adjust playback volume through `/dev/mixer`. The driver accepts 8-bit unsigned or 16-bit signed little-endian audio, mono or stereo, at input rates from 8 to 48 kHz. It converts that input to 8-bit mono at 8,192 samples per second for the default Covox output.
 
 With C8, the console test player streamed a 44.1 kHz stereo WAV from disk while the guest ran a disk checksum and an integer workload. It played all 131,072 converted samples without the playback queue running empty. The in-memory test also passed. Compatibility with other OSS applications is still open. [C8 test results](tools/book386/audio/C8-RESULTS.md) · [Development changelog](CHANGELOG.md)
+
+## Graphics on the 386SX
+
+Standard VGA text mode is the default. The optional **GD5428 VBE
+640×480×16** entry runs an 80×30 framebuffer console on a Cirrus GD5428
+ISA card. A rebuilt GRUB stage2 selects the banked VBE 1.2 mode, and
+the kernel draws through the card's 64 KiB window.
+
+Add `gd5428_blt` to the VBE boot entry for fast scrolling. After passing
+startup checks, the card moves the pixels already in video memory and
+clears the exposed row. Fiwix still draws new characters in software.
+In 86Box, 32 scroll operations took 1.08 seconds on the emulated 40 MHz
+386SX. Full-text throughput and physical hardware performance remain open.
+
+The [graphics setup guide](docs/video/book386-gd5428.md) covers the 86Box
+adapter, GRUB installation, optional boot entries and the separate V20
+Bochs software graphics test. The GD5428 fast path is for the kernel
+console. SVGAlib, Doom and X would need their own graphics driver
+support to use the Cirrus engine.
+
+On a matching Book386 profile, add `book386_cpu=386sx-40` for the
+nominal clock and bus widths in `/proc/cpuinfo`. The report also shows
+hardware FPU detection, software x87 support, and 386 CMPXCHG compatibility.
 
 ## Build on Linux
 
@@ -38,6 +61,7 @@ Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put
 The tested setup used the **[ALi M1217] AAEON SBC-350A** machine with an Intel 386SX at 40 MHz, 16 MiB of RAM, no math coprocessor, and a Cirrus Logic GD5401 ISA display adapter. The tests used the CPU interpreter. Use the copied image as the first IDE drive and keep the image's original geometry. In **Ports (COM & LPT)**, enable LPT2 at `0x278` and select **LPT DAC / Covox Speech Thing**. [86Box port settings](https://86box.readthedocs.io/en/latest/settings/ports.html)
 
 
+```ini
 [Machine]
 cpu_family = i386sx
 cpu_multi = 1
@@ -102,6 +126,7 @@ sndcard = sb16
 
 [System MIDI]
 midi = 0
+```
 
 ## Intended Book386 setup
 

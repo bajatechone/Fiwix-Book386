@@ -79,6 +79,27 @@ OBJS = 	kernel/*.o \
 	net/*.o \
 	lib/*.o
 
+# Link the experimental V20 core only when explicitly requested.
+# The existing console owns the device. There is no V20 runtime switch.
+BOOK386_GFX_V20 ?= 0
+BOOK386_GFX_V20_FB ?= 0
+ifeq ($(BOOK386_GFX_V20_FB),1)
+ifneq ($(BOOK386_GFX_V20),1)
+$(error BOOK386_GFX_V20_FB=1 requires BOOK386_GFX_V20=1)
+endif
+endif
+BOOK386_GFX_DIR := drivers/video/book386gfx
+ifeq ($(BOOK386_GFX_V20),1)
+ifneq ($(CCEXE),gcc)
+$(error BOOK386_GFX_V20=1 requires CCEXE=gcc)
+endif
+DIRS += $(BOOK386_GFX_DIR)
+OBJS += $(BOOK386_GFX_DIR)/book386gfx.o
+ifeq ($(BOOK386_GFX_V20_FB),1)
+OBJS += $(BOOK386_GFX_DIR)/fbcon_v20.o
+endif
+endif
+
 NETOBJ =
 NETDIRS =
 NETWORK := $(shell grep CONFIG_NET include/fiwix/config.h)
@@ -101,7 +122,7 @@ OBJS += $(SOFTFLOAT_DIR)/softfloat.a
 SOFTFLOAT_TARGET := book386-softfloat
 endif
 
-export CC LD CFLAGS LDFLAGS INCLUDE FIWIX_INCLUDE LWIP_STABLE_RELEASE NETDIRS
+export CC LD CFLAGS LDFLAGS INCLUDE FIWIX_INCLUDE LWIP_STABLE_RELEASE NETDIRS BOOK386_GFX_V20_FB
 
 all: $(SOFTFLOAT_TARGET)
 	@echo "#define UTS_VERSION \"$$(date -u)\"" > include/fiwix/version.h
@@ -134,6 +155,7 @@ check: check-isa
 	bash tools/book386/run-host-tests.sh
 
 clean:
+	$(MAKE) -C $(BOOK386_GFX_DIR) clean
 	@for n in $(DIRS) ; do (cd $$n ; $(MAKE) clean) || exit ; done
 	$(MAKE) -C $(SOFTFLOAT_DIR) clean
 	rm -f *.o fiwix System.map.gz include/fiwix/version.h

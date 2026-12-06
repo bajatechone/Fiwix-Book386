@@ -153,6 +153,12 @@ void fb_init(void)
 {
 	unsigned int limit, from;
 
+	if(video.flags & VPF_BANKED_FB) {
+		printk("fbcon     0x000a0000        -\tGD5428 banked VBE %x.%x %dx%dx%d\n",
+			video.fb_version >> 8, video.fb_version & 0xff,
+			video.fb_width, video.fb_height, video.fb_bpp);
+		return;
+	}
 	SET_MINOR(fb_device.minors, FB_MINOR);
 	limit = (unsigned int)video.address + video.memsize - 1;
 

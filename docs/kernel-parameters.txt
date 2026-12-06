@@ -6,9 +6,17 @@ The following is a list of the current kernel parameters:
 bga=		Bochs Graphics Adapter resolution (width x height x bpp)
 		Options: 640x480x32, 800x600x32, 1024x768x32
 
+book386_cpu=	Label a detected pre-CPUID 386 with the Book386 CPU profile
+		in /proc/cpuinfo. Reports the nominal clock and bus widths.
+		This setting does not change CPU behavior.
+		Option: 386sx-40
+
 console=	Set the output console device.
 		Options: /dev/tty[1..12], /dev/ttyS[0..3]
 		Serial consoles have fixed settings: 9600,N,8,1
+
+gd5428_blt	Enable GD5428 VRAM copies and clears for banked console
+		 scrolling after startup checks.
 
 ide_nodma	Disable DMA in all ATA drives.
 

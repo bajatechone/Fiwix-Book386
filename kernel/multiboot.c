@@ -20,6 +20,7 @@
 #include <fiwix/vgacon.h>
 #include <fiwix/fb.h>
 #include <fiwix/fbcon.h>
+#include <fiwix/cirrusfb.h>
 #include <fiwix/sysconsole.h>
 
 char bios_data[256];
@@ -31,6 +32,10 @@ static struct kernel_params_value kparamval_table[] = {
 	   { 0 }
 	},
 #endif /* CONFIG_BGA */
+	{ "book386_cpu=",
+	   { "386sx-40" },
+	   { 0 }
+	},
 	{ "console=",
 	   { "/dev/tty0", "/dev/tty1", "/dev/tty2", "/dev/tty3", "/dev/tty4",
 	     "/dev/tty5", "/dev/tty6", "/dev/tty7", "/dev/tty8", "/dev/tty9",
@@ -43,6 +48,7 @@ static struct kernel_params_value kparamval_table[] = {
 	     0x440, 0x441, 0x442, 0x443
 	   }
 	},
+	{ "gd5428_blt", { 0 }, { 0 } },
 	{ "ide_nodma",
 	   { 0 },
 	   { 0 }
@@ -121,6 +127,13 @@ static int check_param(struct kernel_params_value *kpv, const char *value)
 	}
 #endif /* CONFIG_BGA */
 #endif /* CONFIG_PCI */
+	if(!strcmp(kpv->name, "book386_cpu=")) {
+		if(strcmp(kpv->value[0], value)) {
+			return 1;
+		}
+		kparms.flags |= KPARMS_BOOK386_386SX40;
+		return 0;
+	}
 	if(!strcmp(kpv->name, "console=")) {
 		for(n = 0; kpv->value[n]; n++) {
 			if(!strcmp(kpv->value[n], value)) {
@@ -136,6 +149,10 @@ static int check_param(struct kernel_params_value *kpv, const char *value)
 			}
 		}
 		return 1;
+	}
+	if(!strcmp(kpv->name, "gd5428_blt")) {
+		kparms.flags |= KPARMS_GD5428_BLT;
+		return 0;
 	}
 	if(!strcmp(kpv->name, "ide_nodma")) {
 		kparms.flags |= KPARMS_IDE_NODMA;
@@ -468,31 +485,65 @@ void multiboot(unsigned int magic, unsigned int info)
 		bios_map_init(NULL, 0);
 	}
 
-	if(mbi.flags & MULTIBOOT_INFO_VBE_INFO) {
+	if((mbi.flags & MULTIBOOT_INFO_VBE_INFO) && mbi.vbe_control_info && mbi.vbe_mode_info) {
 		struct vbe_controller *vbec;
 		struct vbe_mode *vbem;
+		unsigned int pixelwidth, pitch, memsize, char_height, banked, linear;
 
 		vbec = (struct vbe_controller *)mbi.vbe_control_info;
 		vbem = (struct vbe_mode *)mbi.vbe_mode_info;
+		pixelwidth = (vbem->bits_per_pixel + 7) / 8;
+		pitch = vbem->bytes_per_scanline;
+		if(vbec->version >= 0x0300 && vbem->linear_bytes_per_scanline) {
+			pitch = vbem->linear_bytes_per_scanline;
+		}
+		memsize = (unsigned int)vbec->total_memory * 65536;
+		char_height = vbem->y_char_size;
+		if(char_height != 8 && char_height != 14 && char_height != 16) {
+			char_height = 16;
+		}
 
-		video.flags = VPF_VESAFB;
-		video.address = (unsigned int *)vbem->phys_base;
-		video.port = 0;
-		video.memsize = vbec->total_memory * vbem->win_size * 1024;
-		strcpy((char *)video.signature, (char *)vbec->signature);
-		video.columns = vbem->x_resolution / vbem->x_char_size;
-		video.lines = vbem->y_resolution / vbem->y_char_size;
-		video.fb_version = vbec->version;
-		video.fb_width = vbem->x_resolution;
-		video.fb_height = vbem->y_resolution;
-		video.fb_char_width = vbem->x_char_size;
-		video.fb_char_height = vbem->y_char_size;
-		video.fb_bpp = vbem->bits_per_pixel;
-		video.fb_pixelwidth = vbem->bits_per_pixel / 8;
-		video.fb_pitch = vbem->bytes_per_scanline;
-		video.fb_linesize = video.fb_pitch * video.fb_char_height;
-		video.fb_size = vbem->x_resolution * vbem->y_resolution * video.fb_pixelwidth;
-		video.fb_vsize = video.lines * video.fb_pitch * video.fb_char_height;
+		linear = (vbem->mode_attributes & 0x0080) && vbem->phys_base &&
+			 !(vbem->phys_base & (PAGE_SIZE - 1)) &&
+			 memsize <= 0x7fffffffu && memsize < 0xffffffffu - vbem->phys_base;
+		banked = !(mbi.vbe_mode & 0x4000) && !linear && vbec->version >= 0x0102 &&
+			 (vbem->mode_attributes & 0x0019) == 0x0019 &&
+			 (vbem->win_a_attributes & 0x07) == 0x07 &&
+			 vbem->win_a_segment == 0xa000 && vbem->win_size == 64 &&
+			 vbem->number_of_planes == 1 && vbem->memory_model == 6 &&
+			 vbem->bits_per_pixel == 16 && vbem->red_mask_size == 5 &&
+			 vbem->red_field_position == 11 && vbem->green_mask_size == 6 &&
+			 vbem->green_field_position == 5 && vbem->blue_mask_size == 5 &&
+			 vbem->blue_field_position == 0 && memsize <= 2 * 1024 * 1024 &&
+			 cirrusfb_is_gd5428();
+		if((linear || banked) && memsize && pitch &&
+		   pitch >= vbem->x_resolution * pixelwidth &&
+		   vbem->x_resolution >= 8 && vbem->y_resolution >= char_height &&
+		   vbem->y_resolution <= memsize / pitch &&
+		   (vbem->bits_per_pixel == 15 || vbem->bits_per_pixel == 16 ||
+		    vbem->bits_per_pixel == 24 || vbem->bits_per_pixel == 32)) {
+			video.flags = VPF_VESAFB | (banked ? VPF_BANKED_FB : 0);
+			video.address = (unsigned int *)(banked ? 0x000a0000 : vbem->phys_base);
+			video.port = 0;
+			video.memsize = memsize;
+			memcpy_b(video.signature, vbec->signature, sizeof(vbec->signature));
+			video.signature[sizeof(vbec->signature)] = 0;
+			video.columns = vbem->x_resolution / 8;
+			video.lines = vbem->y_resolution / char_height;
+			video.fb_version = vbec->version;
+			video.fb_width = vbem->x_resolution;
+			video.fb_height = vbem->y_resolution;
+			video.fb_char_width = 8;
+			video.fb_char_height = char_height;
+			video.fb_bpp = vbem->bits_per_pixel;
+			video.fb_pixelwidth = pixelwidth;
+			video.fb_pitch = pitch;
+			video.fb_linesize = pitch * char_height;
+			video.fb_size = pitch * vbem->y_resolution;
+			video.fb_vsize = video.lines * video.fb_linesize;
+		} else {
+			printk("WARNING: unsupported VBE framebuffer geometry.\n");
+		}
 	}
 
 #ifdef CONFIG_BGA

@@ -1,0 +1,13 @@
+#include "gfxabi.h"
+typedef char a_size_check[(sizeof(struct a_cmd)==192&&sizeof(struct a_fence)==16&&sizeof(int)==4)?1:-1];
+static int auth(const struct a_session *s,g_u32 o,g_u32 g){return s&&s->q&&o&&g&&s->owner==o&&s->generation==g;}
+int a_init(struct a_session *s,struct p_queue *q){if(!s||!q)return G_BAD;s->q=q;s->owner=s->generation=s->claim_epoch=s->claim_seq=0;s->direct=0;return G_OK;}
+int a_claim(struct a_session *s,g_u32 o,g_u32 *g){if(!s||!s->q||!o||!g)return G_BAD;if(s->owner||s->q->count||s->q->leased||s->q->cursor_visible)return G_BUSY;if(s->q->state!=G_READY)return s->q->state==G_DEAD?G_FAULT:G_REDRAW;if(s->generation==~0u)return G_UNSUPPORTED;s->owner=o;s->claim_epoch=s->q->epoch;s->claim_seq=s->q->issued;*g=++s->generation;return G_OK;}
+int a_release(struct a_session *s,g_u32 o,g_u32 g){if(!auth(s,o,g))return G_BAD;if(s->direct||s->q->leased||s->q->count||s->q->cursor_visible)return G_BUSY;s->owner=0;return G_OK;}
+static int decode(const struct a_cmd *a,struct p_cmd *c){g_u32 i;if(a->version!=A_VERSION)return G_UNSUPPORTED;c->op=a->op;c->r=(struct g_rect){a->x,a->y,a->w,a->h};c->dx=a->dx;c->dy=a->dy;c->fg=a->fg;c->bg=a->bg;c->rop=a->rop;c->transparent=a->transparent;c->x0=a->x0;c->y0=a->y0;c->x1=a->x1;c->y1=a->y1;for(i=0;i<128;i++)c->glyph[i]=a->payload[i];return G_OK;}
+/* All-or-nothing admission: validation first, then publication; input must
+ * remain immutable, and external serialization excludes pumping/reinit. */
+int a_batch(struct a_session *s,g_u32 o,g_u32 g,const struct a_cmd *a,g_u32 n,struct a_fence *f){struct p_cmd c;struct p_fence pf;struct p_queue *q;g_u32 i;int rc;if(!auth(s,o,g)||!a||!f||!n||n>P_SLOTS)return G_BAD;q=s->q;if(q->state!=G_READY)return q->state==G_DEAD?G_FAULT:G_REDRAW;if(s->direct||q->leased||n>P_SLOTS-q->count)return G_BUSY;if(n>~0u-q->issued)return G_UNSUPPORTED;for(i=0;i<n;i++){if((rc=decode(a+i,&c))||(rc=p_validate(q,&c)))return rc;}for(i=0;i<n;i++){decode(a+i,&c);rc=p_submit(q,&c,&pf);if(rc)return rc;/* impossible under preconditions */}*f=(struct a_fence){o,g,pf.epoch,pf.seq};return G_OK;}
+int a_status(const struct a_session *s,g_u32 o,g_u32 g,struct a_fence f){if(!auth(s,o,g)||f.owner!=o||f.generation!=g||(f.epoch==s->claim_epoch&&f.seq<=s->claim_seq))return G_BAD;return p_status(s->q,(struct p_fence){f.epoch,f.seq});}
+int a_direct_begin(struct a_session *s,g_u32 o,g_u32 g){int rc;if(!auth(s,o,g))return G_BAD;if(s->direct)return G_BUSY;rc=p_begin_direct(s->q);if(!rc)s->direct=1;return rc;}
+int a_direct_end(struct a_session *s,g_u32 o,g_u32 g){int rc;if(!auth(s,o,g)||!s->direct)return G_BAD;rc=p_end_direct(s->q);if(!rc)s->direct=0;return rc;}
