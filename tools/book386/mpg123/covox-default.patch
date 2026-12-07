@@ -1,0 +1,20 @@
+--- a/src/mpg123.c
++++ b/src/mpg123.c
+@@ -99 +99 @@
+-	,0 /* force_rate */
++	,-1 /* force_rate: unset until command-line parsing */
+@@ -1107,0 +1108,14 @@
++	/* Match Book386's native RTC-driven Covox format on the standard OSS device. */
++	if(param.output_module && !strcmp(param.output_module, "oss")
++		&& (!param.output_device || !strcmp(param.output_device, "/dev/dsp")))
++	{
++		if(param.force_rate == -1 && !param.down_sample)
++			param.force_rate = 8192;
++		if(!(param.flags & (MPG123_FORCE_MONO | MPG123_FORCE_STEREO)))
++			param.flags |= MPG123_MONO_MIX;
++		if(!param.force_encoding && !(param.flags & MPG123_FORCE_FLOAT))
++			param.force_encoding = "u8";
++	}
++	if(param.force_rate == -1)
++		param.force_rate = 0;
++

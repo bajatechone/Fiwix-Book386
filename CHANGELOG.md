@@ -14,6 +14,10 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Retested the prepared FiwixOS 3.6 image in QEMU 10.2.1 and 86Box 7.0 build 11138 (ICOP-6021). Both reached login and received 3 of 3 replies from the SLiRP gateway, using the ISA NE2000 and RTL8019AS respectively.
 - Add a local QEMU source build with an optional ISA OPL3 device for FM/MIDI playback.
 - Add optional no-coprocessor 386 instruction compatibility and Covox/OSS PCM playback to the local QEMU build.
+- Add a separate FiwixOS `.ipk` for mpg123 1.34.0 with i386 fixed-point decoding and a Covox default of 8,192 Hz unsigned 8-bit mono on `/dev/dsp`.
+- Make 8,192 Hz unsigned 8-bit mono the default advertised by OSS while retaining format negotiation and conversion. Default host emulator and package builds to all available CPU threads.
+- Add ready-to-use 86Box and QEMU previews with configured SLiRP networking, Covox and OPL3, preinstalled players and demos, and VBE boot options.
+- The prepared QEMU and 86Box previews received all three SLiRP gateway replies and produced audio in host captures from all four demos. QEMU booted the 800×600 VESA framebuffer. The 86Box GD5428 preview booted at 640×480, passed its scrolling, clearing, and glyph self-tests, and played the WAV demo with zero underruns.
 - Before tagging `r1`, run `make check` and boot the candidate in the standard VGA 86Box setup.
 
 ## Milestone history

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Build on Linux against the Fiwix 3.6 runtime extracted from the verified disk.
+set -euo pipefail
+
+sysroot=${FIWIX_SYSROOT:?Set FIWIX_SYSROOT to the extracted Fiwix runtime}
+flags=(-m32 -march=i386 -D__fiwix__ -nostdinc
+       -isystem "$(gcc -print-file-name=include)" -isystem "$sysroot/include")
+for arg in "$@"; do
+    case $arg in
+        -c|-S|-E|-M|-MM|--version|-dumpmachine|-print-*)
+            exec gcc "${flags[@]}" "$@"
+            ;;
+    esac
+done
+exec gcc "${flags[@]}" -nostdlib -static -no-pie -L"$sysroot/lib" \
+    "$sysroot/lib/crt0.o" "$sysroot/gcc/crti.o" "$sysroot/gcc/crtbegin.o" "$@" \
+    -Wl,--start-group -lc -lm -lnosys "$sysroot/gcc/libgcc.a" -Wl,--end-group \
+    "$sysroot/gcc/crtend.o" "$sysroot/gcc/crtn.o"

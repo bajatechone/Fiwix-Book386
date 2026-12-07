@@ -5,8 +5,8 @@ umask 022
 
 book386=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$book386/../.." && pwd)
-if [[ $# != 1 ]]; then
-    printf 'Usage: %s OUTPUT_DIR\n' "$0" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    printf 'Usage: %s OUTPUT_DIR [audio|mpg123]\n' "$0" >&2
     exit 1
 fi
 output=$1
@@ -22,20 +22,34 @@ elif commit=$(git -C "$root" rev-parse --short HEAD 2>/dev/null); then
     version="0+git.$commit"
 fi
 
-package=fiwix-book386-audio
 payload="$scratch/payload"
 envelope="$scratch/envelope"
 mkdir -p "$envelope"
-bash "$book386/build-audio-tools.sh" "$payload/usr/bin"
-install -Dm644 "$root/LICENSE" "$payload/usr/share/licenses/$package/LICENSE"
+
+case ${2:-audio} in
+    audio)
+        package=fiwix-book386-audio
+        description='OSS, Covox and OPL3 MIDI playback tools for Fiwix-Book386'
+        url=https://github.com/bajatechone/Fiwix-Book386
+        bash "$book386/build-audio-tools.sh" "$payload/usr/bin"
+        install -Dm644 "$root/LICENSE" "$payload/usr/share/licenses/$package/LICENSE"
+        ;;
+    mpg123)
+        package=mpg123
+        description='Fixed-point MP3 player with OSS output for Fiwix-Book386'
+        url=https://www.mpg123.de/
+        python3 -B "$book386/build-mpg123.py" "$root/build/mpg123/downloads" "$payload" "$scratch"
+        ;;
+    *) printf 'Unknown package: %s\n' "$2" >&2; exit 1 ;;
+esac
 
 cat > "$scratch/control" <<EOF
 Package: $package
 Version: $version
 Architecture: i386
 Maintainer: Fiwix-Book386 contributors
-Description: OSS, Covox and OPL3 MIDI playback tools for Fiwix-Book386
-URL: https://github.com/bajatechone/Fiwix-Book386
+Description: $description
+URL: $url
 
 EOF
 

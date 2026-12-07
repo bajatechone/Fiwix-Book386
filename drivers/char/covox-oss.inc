@@ -59,7 +59,7 @@ static int oss_open(struct inode *i, struct fd *f)
 	ret = covox_acquire(f);
 	if(ret) return ret;
 	SAVE_FLAGS(flags); CLI();
-	oss = (struct oss_pcm){ .in_rate = OSS_RATE_MIN, .bits = 8, .channels = 1,
+	oss = (struct oss_pcm){ .in_rate = OSS_RTC_RATE, .bits = 8, .channels = 1,
 				.fragment = OSS_MAX_FRAGMENT };
 	oss_prime_tick = 0;
 	oss_clock(i);

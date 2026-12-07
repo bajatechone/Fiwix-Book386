@@ -13,6 +13,7 @@ net/lwip/liblwip.a
 /softfloat/build/*/softfloat.a
 /build/book386-tests/
 /build/packages/
+/build/mpg123/
 /build/emulators/
 /build/images/
 /tools/book386/x87/conformance/X87CAP.COM

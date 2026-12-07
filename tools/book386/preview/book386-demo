@@ -1,0 +1,22 @@
+#!/bin/sh
+# Sample playback and networking on the Book386 emulator preview.
+media=/usr/share/book386
+
+if [ "$#" -eq 0 ]; then
+    printf '%s\n' \
+        '1) Covox WAV     2) OSS PCM     3) OPL3 MIDI' \
+        '4) mpg123 MP3   5) Ping the SLiRP gateway'
+    printf 'Select a demo: '
+    read -r demo || exit 1
+else
+    demo=$1
+fi
+
+case $demo in
+    1|wav)   exec covoxplay -p -r 22050 -w "$media/audition.wav" ;;
+    2|oss)   exec ossplay "$media/audition.raw" /dev/dsp1 ;;
+    3|midi)  exec midiplay "$media/gm-drums.mid" ;;
+    4|mp3)   exec mpg123 --no-control "$media/audition.mp3" ;;
+    5|net)   exec ping -c 3 10.0.2.2 ;;
+    *) printf 'Usage: book386-demo [wav|oss|midi|mp3|net]\n' >&2; exit 2 ;;
+esac

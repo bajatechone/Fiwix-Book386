@@ -100,7 +100,11 @@ static int check(void)
 	rc = sc(5, (long)"/dev/covox", WRITE_ONLY, 0);
 	if(rc != -F_EBUSY) return fail("exclusive native queue", rc);
 	rc = set(dsp, SOUND_PCM_READ_RATE, 0);
-	if(rc != 8000) return fail("default input rate", rc);
+	if(rc != 8192) return fail("default input rate", rc);
+	rc = set(dsp, SOUND_PCM_READ_CHANNELS, 0);
+	if(rc != 1) return fail("default channel count", rc);
+	rc = set(dsp, SNDCTL_DSP_SETFMT, AFMT_QUERY);
+	if(rc != AFMT_U8) return fail("default encoding", rc);
 	rc = set(dsp, SNDCTL_DSP_GETFMTS, 0);
 	if(rc != (AFMT_U8 | AFMT_S16_LE)) return fail("formats mask", rc);
 	rc = set(dsp, SNDCTL_DSP_SETFMT, 0x01);

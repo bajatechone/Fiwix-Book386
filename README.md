@@ -61,10 +61,58 @@ sudo apt update
 sudo apt install git build-essential binutils python3
 git clone --branch book386 https://github.com/bajatechone/Fiwix-Book386.git
 cd Fiwix-Book386
-make -j4
+make -j"$(nproc)"
 ```
 
-`make -j4` creates `fiwix` (the kernel) and `System.map.gz` (for diagnostics). The [test suites](#optional-test-suites) are separate targets.
+`make -j"$(nproc)"` uses all available host CPU threads to build `fiwix` (the kernel) and `System.map.gz` (for diagnostics). The emulator and mpg123 build recipes also default to all available threads. The [test suites](#optional-test-suites) are separate targets.
+
+## Try the ready-to-use emulator preview
+
+Start from the Linux checkout above. On Ubuntu, enable the Universe repository
+for the emulator dependencies. The first launch downloads the verified
+FiwixOS 3.6 disk archive (290 MiB) and prepares a 1 GiB guest disk. The preview
+comes with SLiRP networking, OPL3 MIDI, Covox and OSS playback, mpg123, and demo
+tracks. It keeps the original FiwixOS boot entries.
+
+**86Box (Book386 reference setup):**
+
+```sh
+sudo apt install e2fsprogs lame patch
+make -j"$(nproc)" install-86box
+make -j"$(nproc)" preview-86box
+```
+
+The 40 MHz ICOP-6021 profile starts with IDE and the Covox parallel port
+configured. For the accelerated 640×480 GD5428 VBE console, start a separate VM:
+
+```sh
+sudo apt install gcc-multilib
+make -j"$(nproc)" preview-86box-vbe
+```
+
+**QEMU (quick preview):**
+
+```sh
+sudo apt install e2fsprogs lame patch ninja-build pkg-config python3-venv \
+    libglib2.0-dev libpixman-1-dev libslirp-dev libsdl2-dev
+make -j"$(nproc)" preview-qemu
+```
+
+This builds the project-local QEMU on first use and enables the 386SX CPU,
+network, OPL3, and Covox. For a framebuffer console, select **Fiwix-Book386
+(QEMU VESA framebuffer 800x600x32)** in GRUB.
+
+In either emulator, log in as `root` with password `root` and run `book386-demo`.
+You can also run `book386-demo wav`, `oss`, `midi`, `mp3`, or `net` directly.
+Use the WAV or OSS demo for a quick PCM check; MP3 playback can run slower
+than real time on the reference 386SX, and QEMU's RTC-timed playback can run
+slow. The network demo checks the emulator's SLiRP gateway.
+
+Launch commands reuse their prepared disks in `build/images/`. 86Box saves
+guest changes; QEMU uses temporary writes. Close the standard preview in one
+emulator before opening it in the other. To prepare a fresh copy without
+replacing an existing disk, pass a new path, for example
+`make -j"$(nproc)" preview-86box VM_DIR=build/images/another-preview`.
 
 ## Set up emulators on Debian or Ubuntu
 
@@ -173,7 +221,7 @@ To start from a fresh [official FiwixOS 3.6 disk](https://www.fiwix.org/download
 ```sh
 sudo apt install e2fsprogs
 make install-86box
-make -j4 prepare-image
+make -j"$(nproc)" prepare-image
 make run-86box
 ```
 
@@ -189,7 +237,7 @@ On Ubuntu, install the additional 32-bit GRUB build dependencies, then prepare a
 
 ```sh
 sudo apt install gcc-multilib patch
-make -j4 prepare-image-vbe
+make -j"$(nproc)" prepare-image-vbe
 make run-86box VM_DIR=build/images/book386-vbe PROFILE=existing
 ```
 
@@ -239,15 +287,39 @@ Run `make packages` on Ubuntu with the same build tools as the kernel. It writes
 
 These players use Fiwix system calls directly and do not need a C library. Third-party packages that use libc will need host-side build recipes and a Fiwix-targeted toolchain with the matching Fiwix Newlib headers and libraries.
 
+### Build the mpg123 package
+
+Use a Linux-hosted `i386-pc-fiwix-gcc` with matching FiwixOS Newlib headers, libraries, and startup objects. If the compiler isn't on `PATH`, pass its executable path:
+
+```sh
+make package-mpg123 FIWIX_CC=/path/to/i386-pc-fiwix-gcc
+```
+
+This verifies the mpg123 1.34.0 source archive and writes `build/packages/mpg123_*_i386.ipk`. The static i386 build uses fixed-point decoding, integer sample output, and the Book386 OSS interface. Some command-line and C library code still uses Fiwix's software x87 emulation. The package omits network streaming and builds independently of the kernel and other players.
+
+Copy the `.ipk` into the guest using the steps below and install it with `opkg install`, passing the actual filename. By default, `mpg123` plays through `/dev/dsp` as 8,192 Hz unsigned 8-bit mono, matching the Book386's RTC-driven Covox setting:
+
+```sh
+mpg123 song.mp3
+```
+
+Explicit rate, channel, and encoding options override those defaults. For half-rate playback of a 44.1 kHz MP3 on the PIT-backed OSS device, use `mpg123 -2 -m -e u8 -a /dev/dsp1 song.mp3`. See the [audio setup](#build-qemu-locally-and-enable-book386-options) for both device nodes. Use `-t` to benchmark decoding without audio output.
+
+A fresh OSS device open reports 8,192 Hz, unsigned 8-bit mono. An application can query and use that format or explicitly request any supported combination of 8,000–48,000 Hz, unsigned 8-bit or signed 16-bit little-endian, and one or two channels. The kernel converts supported input to the DAC format as needed.
+
+Installation with FiwixOS `opkg` and Covox playback were tested in QEMU. On the pinned 40 MHz no-FPU 86Box profile, a roughly three-second 128 kbps, 44.1 kHz joint-stereo clip took 8.1 seconds to decode with `-4 -0` (quarter rate, left channel only). A six-second 32 kbps, 16 kHz mono clip took 7.1 seconds with `-2`. Both measurements exclude audio output, so neither establishes real-time playback on the reference profile.
+
+With the ICOP-6021 BIOS parallel port set to `0x278`, a follow-up 86Box test captured Covox output from both MP3s. The six-second mono clip took 9.5 seconds to play; the sixteen-second stereo clip was still playing when the one-minute test ended. The two-second WAV control played without underruns, so the MP3 playback path was slower than real time even though the Covox path could keep up with PCM.
+
 ### Target for new software
 
-Build on Linux for a 40 MHz 386SX with 16 MiB RAM and no math coprocessor. Our players are static 32-bit i386 binaries; their build explicitly enables software floating point and disables MMX and SSE. Prefer integer or fixed-point arithmetic for frequent operations such as audio conversion. Verify that the final executable, including any linked libraries, works on the no-FPU 86Box profile.
+Build on Linux for a 40 MHz 386SX with 16 MiB RAM and no math coprocessor. The three standalone Book386 audio tools are static 32-bit i386 binaries built with software floating point and with MMX and SSE disabled. Prefer integer or fixed-point arithmetic for frequent operations such as audio conversion. Verify that the final executable, including any linked libraries, works on the no-FPU 86Box profile.
 
 Start with `-O2`. Compare throughput, peak memory and binary size on the target profile before switching flags or adding caches, larger buffers, or dependencies. The Ubuntu host's speed and the QEMU smoke-test profile cannot tell us how a change will perform on a 386SX.
 
 ### Install our packages into the image
 
-1. On Ubuntu, run `make packages` and note the `.ipk` filename it prints.
+1. On Ubuntu, run `make packages` or `make package-mpg123` and note the `.ipk` filename it prints.
 2. Shut down the guest and close the emulator. From the source checkout, attach the image and copy the `.ipk` to its root filesystem. Replace the example package filename below with the one your build produced. Partition `p2` is the root filesystem of the image created by `make prepare-image`.
 
    ```sh

@@ -52,7 +52,7 @@ fetch_revision https://github.com/86Box/86Box.git "$emulator_revision" "$source_
 cmake -S "$source_dir" -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DDEV_BRANCH=ON -DUSE_QT6=ON \
     -DCMAKE_INSTALL_PREFIX="$prefix"
-cmake --build "$build_dir" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+cmake --build "$build_dir" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 cmake --install "$build_dir"
 
 # 86Box looks for ROMs in a roms directory beside its executable.

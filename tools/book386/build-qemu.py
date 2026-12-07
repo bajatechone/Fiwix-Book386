@@ -85,7 +85,7 @@ def build(workspace):
     objects = workspace / f"{QEMU}-obj"
     objects.mkdir(exist_ok=True)
     prefix = workspace / "install"
-    jobs = os.environ.get("QEMU_JOBS", "4")
+    jobs = os.environ.get("QEMU_JOBS") or subprocess.check_output(["nproc"], text=True).strip()
     bios = build_386sx_bios(source, workspace, jobs)
     if not (objects / "build.ninja").is_file():
         subprocess.run(

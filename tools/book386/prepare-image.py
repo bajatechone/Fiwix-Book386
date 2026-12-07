@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 
 from downloads import verified_download
+from preview_image import install_preview
 
 
 ARCHIVE_NAME = "FiwixOS-3.6-i386.raw.gz"
@@ -24,6 +25,16 @@ ROOT_START, ROOT_SECTORS = 17136, 2079504
 GRUB_SRC = "https://raw.githubusercontent.com/mikaku/FiwixOS/v3.6/src"
 GRUB_ARCHIVE_SHA256 = "4e1d15d12dbd3e9208111d6b806ad5a9857ca8850c47877d36575b904559260b"
 GRUB_PATCH_SHA256 = "510b9c95b556c8d8a92cddf9f44e0ff58a41894b817806177882d73def9b5d2e"
+PREVIEW_MARKER = ".book386-preview"
+
+# CMOS settings for the pinned ICOP-6021 BIOS: primary IDE and LPT at 0x278.
+# The RTC is synchronized by 86Box; the rest of the settings belong to this VM.
+ICOP_CMOS = bytes.fromhex(
+    "08ff19ff21ff0206122626027f800000 408df0c0018002003c2f00200810ffff "
+    "3f00000000000000000043030303062c 003c20fefff000f00000000000000845 "
+    "00000000000000000000000000000000 00006a000f5803a06d84900102800000 "
+    "2111841017808000f0ff11ffffffffff ffffffffffffffffffffffffffffffff"
+)
 
 
 def build_vbe_stage2(work, cache, tools):
@@ -54,11 +65,12 @@ def build_vbe_stage2(work, cache, tools):
         ],
         cwd=source, env=env, check=True,
     )
-    subprocess.run(["make", "-j4", "-C", "stage2", "stage2"], cwd=source, env=env, check=True)
+    jobs = subprocess.check_output(["nproc"], text=True).strip()
+    subprocess.run(["make", "-j", jobs, "-C", "stage2", "stage2"], cwd=source, env=env, check=True)
     return source / "stage2/stage2"
 
 
-def install_kernel(image, work, root, stage2=None):
+def install_kernel(image, work, root, stage2=None, preview=False):
     boot_offset = BOOT_START * SECTOR_SIZE
     boot_size = BOOT_SECTORS * SECTOR_SIZE
     with image.open("rb") as disk:
@@ -87,11 +99,19 @@ def install_kernel(image, work, root, stage2=None):
         "\tkernel /fiwix-book386 ro root=/dev/hda2 book386_cpu=386sx-40\n"
     )
     if stage2 is not None:
-        entry += (
+        gd5428 = (
             "title Fiwix-Book386 GD5428 VBE 640x480x16\n"
             "\troot (hd0,0)\n"
             "\tkernel /fiwix-book386 ro root=/dev/hda2 book386_cpu=386sx-40 gd5428_blt gd5428_glyphs\n"
             "\tvbeset 0x111\n"
+        )
+        entry = gd5428 + entry if preview else entry + gd5428
+    elif preview:
+        entry += (
+            "title Fiwix-Book386 (QEMU VESA framebuffer 800x600x32)\n"
+            "\troot (hd0,0)\n"
+            "\tkernel /fiwix-book386 ro root=/dev/hda2 book386_cpu=386sx-40\n"
+            "\tvbematch 800 600 32\n"
         )
     (work / "menu.lst").write_text(menu[:first_title] + entry + menu[first_title:], encoding="utf-8")
     shutil.copy(root / "fiwix", work / "fiwix-book386")
@@ -122,18 +142,19 @@ def install_kernel(image, work, root, stage2=None):
         shutil.copyfileobj(partition, disk)
 
 
-def write_vm_config(vm, tools, vbe):
+def write_vm_config(vm, tools, vbe, preview=False):
     config = configparser.ConfigParser(interpolation=None)
     with (tools / "86box-book386.cfg").open(encoding="utf-8") as profile:
         config.read_file(profile)
     if vbe:
-        # Match the board and Cirrus card used to validate the banked console.
-        config["Machine"].update(machine="sbc350a", cpu_family="i386sx")
         config["Video"]["gfxcard"] = "cl_gd5428_isa"
         config["Cirrus Logic GD5428 (ISA)"] = {"memory": "2048"}
-        config["Ports (COM & LPT)"].update(
-            lpt1_enabled="0", lpt1_device="none", lpt2_enabled="1", lpt2_device="lpt_dac"
-        )
+        if not preview:
+            # Match the original AAEON graphics test setup.
+            config["Machine"].update(machine="sbc350a", cpu_family="i386sx")
+            config["Ports (COM & LPT)"].update(
+                lpt1_enabled="0", lpt1_device="none", lpt2_enabled="1", lpt2_device="lpt_dac"
+            )
     config["Hard disks"] = {
         "hdd_01_fn": IMAGE_NAME,
         "hdd_01_ide_channel": "0:0",
@@ -147,15 +168,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vm_dir", type=Path)
     parser.add_argument("--vbe", action="store_true", help="build and install GRUB with GD5428 VBE support")
+    parser.add_argument("--preview", action="store_true", help="prepare a runnable emulator preview with audio demos")
     args = parser.parse_args()
     destination = args.vm_dir.absolute()
+    profile = "gd5428" if args.vbe else "vga"
+    if destination.exists() or destination.is_symlink():
+        marker = destination / PREVIEW_MARKER
+        if (args.preview and marker.is_file() and marker.read_text(encoding="ascii").strip() == profile
+                and all((destination / name).is_file() for name in (IMAGE_NAME, "86box.cfg"))):
+            print(f"Using existing preview {destination / IMAGE_NAME}")
+            return
+        parser.error(f"{destination} already exists; choose another VM_DIR")
     for tool in ("debugfs", "e2fsck"):
         if shutil.which(tool) is None:
             parser.error(f"{tool} is missing; install the e2fsprogs package")
     if args.vbe and shutil.which("patch") is None:
         parser.error("patch is missing; install patch and gcc-multilib for the GRUB build")
-    if destination.exists() or destination.is_symlink():
-        parser.error(f"{destination} already exists; choose another VM_DIR")
+    if args.preview and any(shutil.which(tool) is None for tool in ("lame", "patch")):
+        parser.error("the preview needs the lame MP3 encoder and patch")
 
     tools = Path(__file__).resolve().parent
     root = tools.parent.parent
@@ -172,8 +202,14 @@ def main():
             print(f"Extracting {ARCHIVE_NAME}", flush=True)
             with gzip.open(archive, "rb") as compressed, image.open("wb") as disk:
                 shutil.copyfileobj(compressed, disk, length=1024 * 1024)
-            install_kernel(image, work, root, stage2)
-            write_vm_config(vm, tools, args.vbe)
+            install_kernel(image, work, root, stage2, args.preview)
+            write_vm_config(vm, tools, args.vbe, args.preview)
+            if args.preview:
+                install_preview(image, work, tools, root / "build/mpg123/downloads",
+                                ROOT_START * SECTOR_SIZE, ROOT_SECTORS * SECTOR_SIZE)
+                (vm / "nvr").mkdir()
+                (vm / "nvr/icop6021.nvr").write_bytes(ICOP_CMOS)
+                (vm / PREVIEW_MARKER).write_text(f"{profile}\n", encoding="ascii")
             subprocess.run(["mv", "-T", "--no-clobber", "--", vm, destination], check=True)
             if vm.exists():
                 raise ValueError(f"{destination} already exists; choose another VM_DIR")

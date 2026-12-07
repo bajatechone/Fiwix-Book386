@@ -93,6 +93,8 @@ BOOK386_86BOX_DIR := build/emulators/86box/7.0-dev
 BOOK386_QEMU_DIR := build/emulators/qemu
 PROFILE ?= book386
 BOOK386_VM_DIR_DEFAULT = $(or $(VM_DIR),build/images/book386)
+BOOK386_PREVIEW_DIR = $(or $(VM_DIR),build/images/book386-preview)
+BOOK386_VBE_PREVIEW_DIR = $(or $(VM_DIR),build/images/book386-vbe-preview)
 IMAGE ?= $(BOOK386_VM_DIR_DEFAULT)/FiwixOS-Book386.raw
 ifeq ($(BOOK386_GFX_V20),1)
 ifneq ($(CCEXE),gcc)
@@ -145,9 +147,10 @@ ifeq ($(CCEXE),tcc)
 	$(LD) -Wl,-Ttext=$(TEXTADDR) $(LDFLAGS) $(OBJS) -o fiwix
 endif
 
-.PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages check check-isa
+.PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages package-mpg123 check check-isa
 .PHONY: install-86box build-86box run-86box install-qemu build-qemu run-qemu
 .PHONY: prepare-image prepare-image-vbe
+.PHONY: prepare-preview prepare-preview-vbe build-preview-kernel preview-86box preview-86box-vbe preview-qemu
 
 book386-softfloat:
 	$(MAKE) -C $(SOFTFLOAT_DIR) CC=$(CROSS_COMPILE)gcc AR=$(CROSS_COMPILE)ar SOFTFLOAT_OPTS='$(SOFTFLOAT_FLAGS)'
@@ -160,6 +163,10 @@ book386-tests: guest-tests
 packages:
 	bash tools/book386/build-packages.sh build/packages
 
+package-mpg123:
+	env -u CC -u LD -u CFLAGS -u LDFLAGS \
+		bash tools/book386/build-packages.sh build/packages mpg123
+
 prepare-image: export BOOK386_VM_DIR := $(BOOK386_VM_DIR_DEFAULT)
 prepare-image: all
 	python3 -B tools/book386/prepare-image.py "$$BOOK386_VM_DIR"
@@ -167,6 +174,29 @@ prepare-image: all
 prepare-image-vbe: export BOOK386_VM_DIR := $(or $(VM_DIR),build/images/book386-vbe)
 prepare-image-vbe: all
 	python3 -B tools/book386/prepare-image.py --vbe "$$BOOK386_VM_DIR"
+
+prepare-preview: export BOOK386_PREVIEW_OUTPUT := $(BOOK386_PREVIEW_DIR)
+prepare-preview-vbe: export BOOK386_PREVIEW_OUTPUT := $(BOOK386_VBE_PREVIEW_DIR)
+prepare-preview-vbe: BOOK386_PREVIEW_VBE := --vbe
+
+# Build the kernel once even when both fresh previews are requested together.
+.SECONDEXPANSION:
+prepare-preview prepare-preview-vbe: $$(shell test -e "$$(BOOK386_PREVIEW_OUTPUT)" || printf build-preview-kernel)
+	python3 -B tools/book386/prepare-image.py --preview $(BOOK386_PREVIEW_VBE) "$$BOOK386_PREVIEW_OUTPUT"
+
+build-preview-kernel:
+	$(MAKE) $(if $(filter -j%,$(MAKEFLAGS)),,-j"$$(nproc)") all
+
+preview-86box: prepare-preview
+	$(MAKE) run-86box VM_DIR="$(BOOK386_PREVIEW_DIR)" PROFILE=existing
+
+preview-86box-vbe: prepare-preview-vbe
+	$(MAKE) run-86box VM_DIR="$(BOOK386_VBE_PREVIEW_DIR)" PROFILE=existing
+
+preview-qemu: prepare-preview
+	test -x "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" || $(MAKE) build-qemu
+	$(MAKE) run-qemu IMAGE="$(BOOK386_PREVIEW_DIR)/FiwixOS-Book386.raw" QEMU_CPU=386sx \
+		QEMU_NET=1 QEMU_OPL3=1 QEMU_COVOX=1
 
 install-86box:
 	sudo apt-get install git build-essential cmake ninja-build pkg-config python3 \
