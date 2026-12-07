@@ -6,6 +6,7 @@
 - Keep package builds separate from both the kernel and the test suites. `make packages` builds a FiwixOS `.ipk` for the three audio players on Linux. Third-party packages that use libc still need a Linux-hosted Fiwix cross-toolchain with matching Newlib headers and libraries.
 - Build new target software for the 386SX instruction set and 16 MiB RAM, with no hardware FPU dependency. Use 32-bit i386 code and prefer integer or fixed-point work in hot paths. Verify the linked binary and its libraries, including handwritten assembly, for target compatibility. Use `-O2` as a starting point; compare speed, peak memory and binary size on the 40 MHz no-FPU 86Box profile before adopting changes that trade one for another. Keep intentional x87 compatibility tests optional.
 - `make prepare-image` builds a fresh VM disk from the checksum-pinned official FiwixOS 3.6 raw image. Keep the upstream kernel and its GRUB entries available and preserve the disk layout. Never overwrite a prepared VM disk on a rerun.
+- `make prepare-image-vbe` builds a separate test image with patched GRUB stage2 and the GD5428 entry second. Leave VGA as the default and use the generated AAEON SBC-350A/GD5428 config with `PROFILE=existing`.
 - See `README.md` for the build, emulator, and package-install commands. Keep the current project status in `CHANGELOG.md` and detailed validation in the linked reports. `r1` is planned; the current kernel build and package installation still need verification in 86Box before treating them as tested in the guest.
 
 ## Backlog

@@ -8,6 +8,7 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - The baseline includes OSS PCM playback and mixer controls, root-disk swap, and the optional GD5428 framebuffer console with accelerated scrolling and glyph drawing.
 - Add an optional Linux-hosted build of the FiwixOS audio tools package.
 - Add an optional boot disk build from the official FiwixOS image, with both the Book386 and upstream kernels available in GRUB.
+- Add an optional GD5428 image build that compiles and installs patched GRUB and puts the banked VBE console second in the boot menu.
 - Before tagging `r1`, run `make check` and boot the candidate in the standard VGA 86Box setup.
 
 ## Milestone history

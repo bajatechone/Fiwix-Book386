@@ -112,6 +112,20 @@ The generated disk keeps guest changes. To make a fresh VM without replacing it,
 
 To add the optional audio players, follow [Install our packages into the image](#install-our-packages-into-the-image).
 
+### Prepare an image with the GD5428 VBE option
+
+On Ubuntu, install the additional 32-bit GRUB build dependencies, then prepare and boot a separate graphics-test image:
+
+```sh
+sudo apt install gcc-multilib patch
+make -j4 prepare-image-vbe
+make run-86box VM_DIR=build/images/book386-vbe PROFILE=existing
+```
+
+The VBE target downloads and checks the FiwixOS GRUB 0.97 sources and compatibility patch, applies our banked-VBE patch, builds stage2, and installs it in the new image. The generated VM config selects the AAEON SBC-350A with a Cirrus GD5428 ISA adapter. `PROFILE=existing` tells the launcher to use that generated config.
+
+GRUB starts with **Fiwix-Book386 (standard VGA)** as the default. Select the second entry, **Fiwix-Book386 GD5428 VBE 640x480x16**, to test accelerated console text and scrolling. The upstream FiwixOS entries are still present. The [graphics guide](docs/video/book386-gd5428.md) also covers manual setup.
+
 ### Reuse an older preview image
 
 1. Run `make install-86box` as described above, or use an existing [86Box](https://github.com/86Box/86Box/releases) installation with its [ROM set](https://86box.readthedocs.io/en/stable/usage/roms.html).

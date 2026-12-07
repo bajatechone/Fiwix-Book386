@@ -91,8 +91,8 @@ endif
 BOOK386_GFX_DIR := drivers/video/book386gfx
 BOOK386_86BOX_DIR := build/emulators/86box/7.0-dev
 PROFILE ?= book386
-VM_DIR ?= build/images/book386
-IMAGE ?= $(VM_DIR)/FiwixOS-Book386.raw
+BOOK386_VM_DIR_DEFAULT = $(or $(VM_DIR),build/images/book386)
+IMAGE ?= $(BOOK386_VM_DIR_DEFAULT)/FiwixOS-Book386.raw
 ifeq ($(BOOK386_GFX_V20),1)
 ifneq ($(CCEXE),gcc)
 $(error BOOK386_GFX_V20=1 requires CCEXE=gcc)
@@ -146,7 +146,7 @@ endif
 
 .PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages check check-isa
 .PHONY: install-86box build-86box run-86box install-qemu run-qemu
-.PHONY: prepare-image
+.PHONY: prepare-image prepare-image-vbe
 
 book386-softfloat:
 	$(MAKE) -C $(SOFTFLOAT_DIR) CC=$(CROSS_COMPILE)gcc AR=$(CROSS_COMPILE)ar SOFTFLOAT_OPTS='$(SOFTFLOAT_FLAGS)'
@@ -159,9 +159,13 @@ book386-tests: guest-tests
 packages:
 	bash tools/book386/build-packages.sh build/packages
 
-prepare-image: export BOOK386_VM_DIR := $(VM_DIR)
+prepare-image: export BOOK386_VM_DIR := $(BOOK386_VM_DIR_DEFAULT)
 prepare-image: all
 	python3 tools/book386/prepare-image.py "$$BOOK386_VM_DIR"
+
+prepare-image-vbe: export BOOK386_VM_DIR := $(or $(VM_DIR),build/images/book386-vbe)
+prepare-image-vbe: all
+	python3 tools/book386/prepare-image.py --vbe "$$BOOK386_VM_DIR"
 
 install-86box:
 	sudo apt-get install git build-essential cmake ninja-build pkg-config python3 \
@@ -176,7 +180,7 @@ build-86box:
 	env -u CC -u LD -u CFLAGS -u LDFLAGS -u LANG \
 		bash tools/book386/build-86box.sh "$(BOOK386_86BOX_DIR)"
 
-run-86box: export BOOK386_VM_DIR := $(VM_DIR)
+run-86box: export BOOK386_VM_DIR := $(BOOK386_VM_DIR_DEFAULT)
 run-86box: export BOOK386_VM_PROFILE := $(PROFILE)
 run-86box:
 	python3 tools/book386/run-86box.py "$$BOOK386_VM_DIR" \
