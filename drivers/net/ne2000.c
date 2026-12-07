@@ -71,6 +71,7 @@ static const unsigned short probe_ports[] = {
 #define MAX_FRAME 1514
 #define MIN_FRAME 60
 #define POLLS 20000
+#define QEMU_NE2000_IO 0x300
 
 static struct netdevice *device;
 static int active;
@@ -341,14 +342,22 @@ static int rtl_config_irq(void)
     if(cfg == 0xff) return -1;
     return map[(cfg >> 4) & 7];
 }
-static int probe(unsigned char *mac)
+static int probe(unsigned char *mac, int qemu)
 {
     unsigned char prom[32];
+    const char *name;
     int i, any, all_ff, duplicated;
-    if(!rtl_identify()) return -1;
-    printk("RTL8019AS: chip ID 50 70 at 0x%x.\n", ne_io);
-    /* Record strap/firmware resources before a reset. */
-    if(rtl_irq_hint < 0) rtl_irq_hint = rtl_config_irq();
+    name = qemu ? "QEMU ISA NE2000" : "RTL8019AS";
+    if(qemu) {
+        /* QEMU's ISA adapter exposes the RTL8029 ID on page zero, even
+         * when the cold command register is zero. No RTL configuration page. */
+        if((rd(CR) & 0xc0) || rd(RBCR0) != 0x50 || rd(RBCR1) != 0x43) return -1;
+    } else {
+        if(!rtl_identify()) return -1;
+        printk("RTL8019AS: chip ID 50 70 at 0x%x.\n", ne_io);
+        /* Record strap/firmware resources before a reset. */
+        if(rtl_irq_hint < 0) rtl_irq_hint = rtl_config_irq();
+    }
     wr(CR, STOP); wr(IMR, 0); wr(ISR, 0xff);
     wr(DCR, 0x48);
     wr(RBCR0, 0); wr(RBCR1, 0);
@@ -359,11 +368,13 @@ static int probe(unsigned char *mac)
     wr(CR, 0x0a);
     for(i = 0; i < (int)sizeof(prom); i++) prom[i] = rd(NE_DATA);
     if(wait_isr(RDC)) {
-        printk("RTL8019AS: PROM DMA timeout ISR=%02x.\n", rd(ISR));
+        printk("%s: PROM DMA timeout ISR=%02x.\n", name, rd(ISR));
         goto fail;
     }
     wr(CR, START); wr(ISR, RDC);
-    printk("RTL8019AS: PROM:");
+    if(qemu && (prom[28] != 0x57 || prom[29] != 0x57 ||
+                prom[30] != 0x57 || prom[31] != 0x57)) goto fail;
+    printk("%s: PROM:", name);
     for(i = 0; i < (int)sizeof(prom); i++) printk(" %02x", prom[i]);
     printk("\n");
     duplicated = 1;
@@ -377,7 +388,7 @@ static int probe(unsigned char *mac)
         if(mac[i] != 0xff) all_ff = 0;
     }
     if(!any || all_ff || (mac[0] & 1)) {
-        printk("RTL8019AS: invalid station MAC.\n");
+        printk("%s: invalid station MAC.\n", name);
         goto fail;
     }
     /* Verify actual SRAM data path before handing card to lwIP. */
@@ -396,11 +407,11 @@ static int probe(unsigned char *mac)
             rtl_word = !rtl_word;
         }
         if(!ok) {
-            printk("RTL8019AS: packet SRAM test failed.\n");
+            printk("%s: packet SRAM test failed.\n", name);
             goto fail;
         }
         rtl_ring_end = rtl_word ? 0x80 : 0x60;
-        printk("RTL8019AS: %d-bit DMA SRAM test passed.\n", rtl_word ? 16 : 8);
+        printk("%s: %d-bit DMA SRAM test passed.\n", name, rtl_word ? 16 : 8);
     }
     wr(CR, STOP); wr(IMR, 0);
     return 0;
@@ -670,24 +681,26 @@ void ne2000_init(void)
     struct netif *netif;
     unsigned char mac[6];
     unsigned int flags;
-    int i;
+    int i, qemu;
     if(device) return;
     SAVE_FLAGS(flags); CLI();
     ne_irqno = -1;
+    qemu = 0;
     /* Already-active jumper / jumperless or BIOS-configured adapter first. */
     for(i = 0; probe_ports[i]; i++) {
         ne_io = probe_ports[i];
         rtl_irq_hint = -1;
-        if(!probe(mac)) break;
+        if(!probe(mac, 0)) break;
     }
     if(!probe_ports[i]) {
         printk("RTL8019AS: no active chip; trying ISA PnP.\n");
         rtl_irq_hint = -1;
         if(rtl_pnp_activate(1) && rtl_pnp_activate(0)) {
             printk("RTL8019AS: no matching ISA PnP card found.\n");
-            goto probe_done;
-        }
-        if(probe(mac)) {
+            ne_io = QEMU_NE2000_IO;
+            if(probe(mac, 1)) goto probe_done;
+            qemu = 1;
+        } else if(probe(mac, 0)) {
             printk("RTL8019AS: activated, but hardware probe failed at 0x%x.\n", ne_io);
             goto probe_done;
         }
@@ -699,7 +712,7 @@ void ne2000_init(void)
 probe_done:
     RESTORE_FLAGS(flags);
     if(ne_irqno < 0) {
-        printk("RTL8019AS: initialization failed; see diagnostics above.\n");
+        printk("NE2000: initialization failed; see diagnostics above.\n");
         return;
     }
     nd = netdevice_alloc();
@@ -730,8 +743,9 @@ probe_done:
     netif_set_default(netif);
     if_count++;
     ether_count++;
-    printk("%s: Realtek RTL8019AS at 0x%x IRQ %d, MAC %02x:%02x:%02x:%02x:%02x:%02x\n",
-        nd->name, ne_io, ne_irqno, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    printk("%s: %s at 0x%x IRQ %d, MAC %02x:%02x:%02x:%02x:%02x:%02x\n",
+        nd->name, qemu ? "QEMU ISA NE2000" : "Realtek RTL8019AS",
+        ne_io, ne_irqno, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     return;
 free_dev:
     kfree((unsigned int)netif);

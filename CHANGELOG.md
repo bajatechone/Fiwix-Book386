@@ -9,6 +9,9 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Add an optional Linux-hosted build of the FiwixOS audio tools package.
 - Add an optional boot disk build from the official FiwixOS image, with both the Book386 and upstream kernels available in GRUB.
 - Add an optional GD5428 image build that compiles and installs patched GRUB and puts the banked VBE console second in the boot menu.
+- Add opt-in QEMU user-mode networking and a kernel probe for its ISA NE2000 at `0x300`. Keep the RTL8019AS as the first choice for physical hardware and 86Box.
+- Fix a boot stall if an IDE reset, identify command, or transfer-mode setup completes just before the probe waits for its interrupt.
+- Retested the prepared FiwixOS 3.6 image in QEMU 10.2.1 and 86Box 7.0 build 11138 (ICOP-6021). Both reached login and received 3 of 3 replies from the SLiRP gateway, using the ISA NE2000 and RTL8019AS respectively.
 - Before tagging `r1`, run `make check` and boot the candidate in the standard VGA 86Box setup.
 
 ## Milestone history

@@ -522,6 +522,7 @@ __loff_t ata_hd_llseek(struct inode *i, __loff_t offset)
 int ata_hd_init(struct ide *ide, struct ata_drv *drive)
 {
 	int n, status, value;
+	unsigned int flags;
 	__dev_t rdev;
 	struct device *d;
 	struct partition *part;
@@ -548,8 +549,7 @@ int ata_hd_init(struct ide *ide, struct ata_drv *drive)
 
     /* Select first; ATA task-file parameters belong to the selected drive.
      * Wait for completion before interpreting ERR, not stale status. */
-    if(drive->flags & DRIVE_HAS_RW_MULTIPLE) {
-        unsigned int flags;
+	if(drive->flags & DRIVE_HAS_RW_MULTIPLE) {
         int failed=ata_select_drv(ide,drive->num,0,0);
         if(!failed) {
             SAVE_FLAGS(flags); CLI();
@@ -604,11 +604,13 @@ int ata_hd_init(struct ide *ide, struct ata_drv *drive)
 	}
 	outport_b(ide->base + ATA_SECCNT, value);
 	outport_b(ide->base + ATA_DRVHD, drive->num << 4);
+	SAVE_FLAGS(flags); CLI();
 	ata_set_timeout(ide, WAIT_FOR_DISK, WAKEUP_AND_RETURN);
 	outport_b(ide->base + ATA_COMMAND, ATA_SET_FEATURES);
 	if(ide->wait_interrupt) {
 		sleep(ide, PROC_UNINTERRUPTIBLE);
 	}
+	RESTORE_FLAGS(flags);
 	ata_wait400ns(ide);
 	status = inport_b(ide->base + ATA_STATUS);
 	if(status & (ATA_STAT_ERR | ATA_STAT_DWF)) {

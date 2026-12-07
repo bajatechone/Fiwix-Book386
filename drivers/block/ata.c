@@ -130,6 +130,7 @@ static unsigned int primary_pair_deadline;
 static void ata_identify_device(struct ide *ide, struct ata_drv *drive)
 {
 	int cmd, status;
+	unsigned int flags;
 
 	if((status = ata_select_drv(ide, drive->num, ATA_CHS_MODE, 0))) {
 		/* some controllers return 0xFF to indicate a non-drive condition */
@@ -147,11 +148,14 @@ static void ata_identify_device(struct ide *ide, struct ata_drv *drive)
 	outport_b(ide->base + ATA_SECTOR, 0);
 	outport_b(ide->base + ATA_LCYL, 0);
 	outport_b(ide->base + ATA_HCYL, 0);
+	/* Do not let completion wake us before sleep queues the waiter. */
+	SAVE_FLAGS(flags); CLI();
 	ata_set_timeout(ide, WAIT_FOR_DISK, WAKEUP_AND_RETURN);
 	outport_b(ide->base + ATA_COMMAND, cmd);
 	if(ide->wait_interrupt) {
 		sleep(ide, PROC_UNINTERRUPTIBLE);
 	}
+	RESTORE_FLAGS(flags);
 }
 
 static int identify_drive(struct ide *ide, struct ata_drv *drive)
@@ -448,6 +452,7 @@ static int ata_softreset(struct ide *ide)
 {
 	int error;
 	unsigned short int dev_type;
+	unsigned int flags;
 
 	error = 0;
 
@@ -456,6 +461,7 @@ static int ata_softreset(struct ide *ide)
 	ata_delay();
 
 	/* prepare for an interrupt */
+	SAVE_FLAGS(flags); CLI();
 	ata_set_timeout(ide, WAIT_FOR_DISK, WAKEUP_AND_RETURN);
 	outport_b(ide->ctrl + ATA_DEV_CTRL, ATA_DEVCTR_SRST);
 	ata_delay();
@@ -468,6 +474,7 @@ static int ata_softreset(struct ide *ide)
 	if(ide->wait_interrupt) {
 		sleep(ide, PROC_UNINTERRUPTIBLE);
 	}
+	RESTORE_FLAGS(flags);
 
 	if(ata_wait_nobusy(ide)) {
 		printk("WARNING: %s(): reset error on ide%d(0).\n", __FUNCTION__, ide->channel);

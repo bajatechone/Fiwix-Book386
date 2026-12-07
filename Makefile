@@ -190,6 +190,7 @@ install-qemu:
 	sudo apt-get install qemu-system-x86 qemu-system-gui
 
 run-qemu: export BOOK386_QEMU_IMAGE := $(IMAGE)
+run-qemu: export BOOK386_QEMU_NET := $(QEMU_NET)
 run-qemu:
 	bash tools/book386/run-qemu.sh "$$BOOK386_QEMU_IMAGE"
 

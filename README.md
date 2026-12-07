@@ -83,7 +83,7 @@ On an x86 Debian-based host such as Ubuntu 26.04 LTS, run `sudo apt update` firs
 make run-86box VM_DIR="/path/to/Fiwix-Book386-C8-Portable"
 ```
 
-The project profile uses the **ICOP-6021**, whose ALi M6117 chipset matches the Book386. It sets a **40 MHz 386SX, no coprocessor, 16 MiB RAM, the CPU interpreter, ISA VGA, and IDE storage**. The launcher applies these settings to a temporary config and keeps the VM's disk paths and geometry. The first boot on this board may require entering BIOS setup and auto-detecting the IDE disks. For Covox tests, set the board's parallel port to `0x278` in BIOS. The profile still needs guest boot and peripheral testing.
+The project profile uses the **ICOP-6021**, whose ALi M6117 chipset matches the Book386. It sets a **40 MHz 386SX, no coprocessor, 16 MiB RAM, the CPU interpreter, ISA VGA, and IDE storage**. The launcher applies these settings to a temporary config and keeps the VM's disk paths and geometry. The first boot on this board may require entering BIOS setup and auto-detecting the IDE disks. For Covox tests, set the board's parallel port to `0x278` in BIOS.
 
 To reproduce the published preview tests on the AAEON SBC-350A, add `PROFILE=existing` to the same command. Use that option for a manually configured [GD5428 framebuffer VM](docs/video/book386-gd5428.md) as well.
 
@@ -93,7 +93,47 @@ QEMU is useful for a quick boot check with a bootable raw IDE disk and the stand
 make run-qemu IMAGE="/path/to/FiwixOS.raw"
 ```
 
-This uses QEMU's ISA-only PC with 16 MiB RAM, standard VGA, IDE, no network, and temporary disk writes. Stock QEMU has no 386SX model. Its 486 model can hide the FPU feature bit, but x87 instructions still execute. Use the 86Box profile to verify 386SX instructions and software floating point on a machine without a coprocessor.
+This uses QEMU's ISA-only PC with 16 MiB RAM, standard VGA, IDE, and temporary disk writes. Networking is off by default; see [Configure networking in QEMU](#configure-networking-in-qemu).
+
+Stock QEMU has no 386SX model. Its 486 model can hide the FPU feature bit, but x87 instructions still execute. Use the 86Box profile to verify 386SX instructions and software floating point on a machine without a coprocessor.
+
+### Configure networking in QEMU
+
+Boot the Book386 kernel with QEMU networking enabled. If your current image has an older kernel, prepare a fresh image in a separate directory:
+
+```sh
+make prepare-image VM_DIR=build/images/book386-qemu
+make run-qemu VM_DIR=build/images/book386-qemu QEMU_NET=1
+```
+
+`QEMU_NET=1` attaches an ISA NE2000 at I/O `0x300`, IRQ 9. The kernel probes it as `eth0`. QEMU's user-mode networking lets the guest make outbound connections through the host without setting up a network bridge.
+
+### Configure networking in 86Box
+
+The default Book386 profile uses the **Realtek RTL8019AS** adapter in **SLiRP** mode. To check a custom VM, open **Settings → Network**, select that adapter and SLiRP, and make sure the emulated cable is connected. The kernel probes this card as `eth0`.
+
+### Configure FiwixOS for either emulator
+
+With the default SLiRP network, run these commands as root **inside FiwixOS**:
+
+```sh
+ifconfig eth0 10.0.2.15 netmask 255.255.255.0 up
+route add default gw 10.0.2.2 dev eth0
+ping -c 3 10.0.2.2
+```
+
+For hostname lookups, use `nameserver 10.0.2.3` in `/etc/resolv.conf`. These addresses are on the emulator's private network. The QEMU launcher discards guest disk writes when it exits, so changes to guest config files are temporary there.
+
+### Tested emulator setups
+
+The prepared FiwixOS 3.6 image booted to login in standard VGA and received all three gateway replies in both setups:
+
+| Emulator | Adapter |
+| --- | --- |
+| QEMU 10.2.1 with `QEMU_NET=1` | ISA NE2000 |
+| 86Box 7.0 build 11138, ICOP-6021 profile | Realtek RTL8019AS |
+
+The retest fixed an IDE startup race that could leave boot stuck during drive detection. If you prepared an image before the fix, build a fresh one with `make prepare-image VM_DIR=build/images/book386-updated` and pass the same `VM_DIR` when launching it. This keeps the older image intact.
 
 ## Boot your build in 86Box
 

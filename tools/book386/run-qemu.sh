@@ -11,8 +11,16 @@ if ! command -v qemu-system-i386 >/dev/null; then
     exit 1
 fi
 
+case ${BOOK386_QEMU_NET:-0} in
+    0) network=(-nic none) ;;
+    1) network=(-netdev user,id=book386net
+                -device ne2k_isa,netdev=book386net,iobase=0x300,irq=9) ;;
+    *) printf 'Set QEMU_NET=1 to attach an ISA NE2000, or omit it to disable networking.\n' >&2
+       exit 1 ;;
+esac
+
 # QEMU escapes a literal comma in option values by doubling it.
 image=${1//,/,,}
 exec qemu-system-i386 -machine isapc -accel tcg -cpu 486,fpu=off,vme=off,pse=off \
-    -m 16 -vga std -nic none \
+    -m 16 -vga std "${network[@]}" \
     -snapshot -drive "file=$image,format=raw,if=ide,index=0" -boot c
