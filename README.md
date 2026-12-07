@@ -76,6 +76,7 @@ On an x86 Debian-based host such as Ubuntu 26.04 LTS, run `sudo apt update` firs
 | `make build-86box` | Builds and installs the same local copy without invoking APT, if the dependencies are already present. |
 | `make run-86box VM_DIR="/path/to/extracted-vm"` | Runs a prepared VM with the [Book386 hardware profile](tools/book386/86box-book386.cfg). Pass the directory containing `86box.cfg` and the disk images. |
 | `make install-qemu` | Installs Debian/Ubuntu's x86 QEMU and its graphical display support, including `qemu-system-i386`. |
+| `make build-qemu` | Builds QEMU 10.2.1 from source in the project, with ISA OPL3 support. It does not run APT or require root. |
 
 86Box is the reference emulator for Book386 testing. From the source checkout, pass a working copy of the extracted preview bundle:
 
@@ -96,6 +97,21 @@ make run-qemu IMAGE="/path/to/FiwixOS.raw"
 This uses QEMU's ISA-only PC with 16 MiB RAM, standard VGA, IDE, and temporary disk writes. Networking is off by default; see [Configure networking in QEMU](#configure-networking-in-qemu).
 
 Stock QEMU has no 386SX model. Its 486 model can hide the FPU feature bit, but x87 instructions still execute. Use the 86Box profile to verify 386SX instructions and software floating point on a machine without a coprocessor.
+
+### Build QEMU locally and enable OPL3
+
+The source build uses the host's GCC, Make, Ninja, `pkg-config`, Python 3 with virtual environment support, and development files for GLib, pixman, libslirp, and SDL2. On Debian or Ubuntu, the development packages are named `libglib2.0-dev`, `libpixman-1-dev`, `libslirp-dev`, and `libsdl2-dev`. The build downloads the pinned QEMU source and the [Nuked OPL3 core](https://github.com/nukeykt/Nuked-OPL3); the OPL3 license is kept with its source.
+
+```sh
+make build-qemu
+make run-qemu QEMU_OPL3=1
+```
+
+The built emulator is `build/emulators/qemu/install/bin/qemu-system-i386`. `make run-qemu` prefers that copy when it exists. `QEMU_OPL3=1` attaches the OPL3 device at `0x388` and sends audio to SDL on the host. Add `QEMU_NET=1` if you also want networking.
+
+To play MIDI, install the [audio package](#install-our-packages-into-the-image) and run `midiplay /path/to/song.mid` as root inside FiwixOS. If `/dev/opl3` is missing, create it in the guest with `mknod -m 600 /dev/opl3 c 240 0`. This adds FM/MIDI playback; Covox and OSS PCM playback still use the 86Box setup.
+
+In the local QEMU 10.2.1 build, FiwixOS detected the OPL3 device, played the GM drum audition, and produced stereo audio in a host capture. The gateway ping also passed with both `QEMU_OPL3=1` and `QEMU_NET=1`.
 
 ### Configure networking in QEMU
 
@@ -227,13 +243,13 @@ Start with `-O2`. Compare throughput, peak memory and binary size on the target 
        sudo install -Dm644 "$pkg" "$mnt/opt/book386-packages/${pkg##*/}"
    ```
 
-   After the copy, unmount the filesystem and detach the image before starting 86Box:
+   After the copy, unmount the filesystem and detach the image before starting the emulator:
 
    ```sh
    sudo umount "$mnt" && sudo losetup -d "$loop" && rmdir "$mnt"
    ```
 
-3. Run `make run-86box`, boot the Book386 kernel, and install the package as root **inside FiwixOS**. Use the same filename you copied:
+3. Run `make run-86box`, or `make run-qemu QEMU_OPL3=1` for a temporary MIDI session. Boot the Book386 kernel and install the package as root **inside FiwixOS**. Use the same filename you copied:
 
    ```sh
    cd /opt/book386-packages

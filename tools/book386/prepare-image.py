@@ -4,14 +4,14 @@
 import argparse
 import configparser
 import gzip
-import hashlib
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import tempfile
-import urllib.request
+
+from downloads import verified_download
 
 
 ARCHIVE_NAME = "FiwixOS-3.6-i386.raw.gz"
@@ -24,29 +24,6 @@ ROOT_START, ROOT_SECTORS = 17136, 2079504
 GRUB_SRC = "https://raw.githubusercontent.com/mikaku/FiwixOS/v3.6/src"
 GRUB_ARCHIVE_SHA256 = "4e1d15d12dbd3e9208111d6b806ad5a9857ca8850c47877d36575b904559260b"
 GRUB_PATCH_SHA256 = "510b9c95b556c8d8a92cddf9f44e0ff58a41894b817806177882d73def9b5d2e"
-
-
-def verified_download(cache, url, sha256):
-    cache.mkdir(parents=True, exist_ok=True)
-    archive = cache / url.rsplit("/", 1)[-1]
-    if not archive.exists():
-        print(f"Downloading {url}", flush=True)
-        with tempfile.TemporaryDirectory(dir=cache) as temporary:
-            download = Path(temporary) / archive.name
-            with urllib.request.urlopen(url, timeout=60) as response, download.open("wb") as file:
-                shutil.copyfileobj(response, file, length=1024 * 1024)
-            verify_download(download, sha256)
-            download.replace(archive)
-    else:
-        verify_download(archive, sha256)
-    return archive
-
-
-def verify_download(archive, sha256):
-    with archive.open("rb") as file:
-        checksum = hashlib.file_digest(file, "sha256").hexdigest()
-    if checksum != sha256:
-        raise ValueError(f"SHA-256 mismatch for {archive}; expected {sha256}")
 
 
 def build_vbe_stage2(work, cache, tools):

@@ -90,6 +90,7 @@ endif
 endif
 BOOK386_GFX_DIR := drivers/video/book386gfx
 BOOK386_86BOX_DIR := build/emulators/86box/7.0-dev
+BOOK386_QEMU_DIR := build/emulators/qemu
 PROFILE ?= book386
 BOOK386_VM_DIR_DEFAULT = $(or $(VM_DIR),build/images/book386)
 IMAGE ?= $(BOOK386_VM_DIR_DEFAULT)/FiwixOS-Book386.raw
@@ -145,7 +146,7 @@ ifeq ($(CCEXE),tcc)
 endif
 
 .PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages check check-isa
-.PHONY: install-86box build-86box run-86box install-qemu run-qemu
+.PHONY: install-86box build-86box run-86box install-qemu build-qemu run-qemu
 .PHONY: prepare-image prepare-image-vbe
 
 book386-softfloat:
@@ -161,11 +162,11 @@ packages:
 
 prepare-image: export BOOK386_VM_DIR := $(BOOK386_VM_DIR_DEFAULT)
 prepare-image: all
-	python3 tools/book386/prepare-image.py "$$BOOK386_VM_DIR"
+	python3 -B tools/book386/prepare-image.py "$$BOOK386_VM_DIR"
 
 prepare-image-vbe: export BOOK386_VM_DIR := $(or $(VM_DIR),build/images/book386-vbe)
 prepare-image-vbe: all
-	python3 tools/book386/prepare-image.py --vbe "$$BOOK386_VM_DIR"
+	python3 -B tools/book386/prepare-image.py --vbe "$$BOOK386_VM_DIR"
 
 install-86box:
 	sudo apt-get install git build-essential cmake ninja-build pkg-config python3 \
@@ -189,8 +190,14 @@ run-86box:
 install-qemu:
 	sudo apt-get install qemu-system-x86 qemu-system-gui
 
+build-qemu:
+	env -u CC -u LD -u CFLAGS -u LDFLAGS -u LANG \
+		python3 -B tools/book386/build-qemu.py "$(BOOK386_QEMU_DIR)"
+
 run-qemu: export BOOK386_QEMU_IMAGE := $(IMAGE)
 run-qemu: export BOOK386_QEMU_NET := $(QEMU_NET)
+run-qemu: export BOOK386_QEMU_OPL3 := $(QEMU_OPL3)
+run-qemu: export BOOK386_QEMU_LOCAL := $(abspath $(BOOK386_QEMU_DIR))/install/bin/qemu-system-i386
 run-qemu:
 	bash tools/book386/run-qemu.sh "$$BOOK386_QEMU_IMAGE"
 

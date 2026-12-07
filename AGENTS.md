@@ -7,6 +7,7 @@
 - Build new target software for the 386SX instruction set and 16 MiB RAM, with no hardware FPU dependency. Use 32-bit i386 code and prefer integer or fixed-point work in hot paths. Verify the linked binary and its libraries, including handwritten assembly, for target compatibility. Use `-O2` as a starting point; compare speed, peak memory and binary size on the 40 MHz no-FPU 86Box profile before adopting changes that trade one for another. Keep intentional x87 compatibility tests optional.
 - `make prepare-image` builds a fresh VM disk from the checksum-pinned official FiwixOS 3.6 raw image. Keep the upstream kernel and its GRUB entries available and preserve the disk layout. Never overwrite a prepared VM disk on a rerun.
 - `make prepare-image-vbe` builds a separate test image with patched GRUB stage2 and the GD5428 entry second. Leave VGA as the default and use the generated AAEON SBC-350A/GD5428 config with `PROFILE=existing`.
+- `make build-qemu` is the project-local source build and does not invoke APT. `QEMU_OPL3=1` uses its Nuked OPL3 ISA device for MIDI; keep Covox and OSS PCM testing in 86Box.
 - See `README.md` for the build, emulator, and package-install commands. Keep the current project status in `CHANGELOG.md` and detailed validation in the linked reports. `r1` is planned; package installation still needs verification in 86Box.
 
 ## Backlog
