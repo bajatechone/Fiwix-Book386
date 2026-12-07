@@ -197,7 +197,10 @@ build-qemu:
 run-qemu: export BOOK386_QEMU_IMAGE := $(IMAGE)
 run-qemu: export BOOK386_QEMU_NET := $(QEMU_NET)
 run-qemu: export BOOK386_QEMU_OPL3 := $(QEMU_OPL3)
+run-qemu: export BOOK386_QEMU_COVOX := $(QEMU_COVOX)
+run-qemu: export BOOK386_QEMU_CPU := $(QEMU_CPU)
 run-qemu: export BOOK386_QEMU_LOCAL := $(abspath $(BOOK386_QEMU_DIR))/install/bin/qemu-system-i386
+run-qemu: export BOOK386_QEMU_386_BIOS := $(abspath $(BOOK386_QEMU_DIR))/install/share/qemu/book386-bios-386sx.bin
 run-qemu:
 	bash tools/book386/run-qemu.sh "$$BOOK386_QEMU_IMAGE"
 

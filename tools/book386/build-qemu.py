@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and install an x86 QEMU with the Book386 OPL3 device locally."""
+"""Build and install QEMU with the Book386 CPU and audio options locally."""
 
 import argparse
 import fcntl
@@ -27,6 +27,32 @@ def copy_if_changed(source, destination):
         shutil.copyfile(source, destination)
 
 
+def apply_source_patch(source, filename):
+    patch = Path(__file__).with_name(filename).resolve()
+    command = ["patch", "-p1", "--batch", "--fuzz=0", "--input", patch]
+    if subprocess.run(command + ["--reverse", "--force", "--dry-run"],
+                      cwd=source, stdout=subprocess.DEVNULL).returncode == 0:
+        return
+    subprocess.run(command + ["--forward", "--dry-run"], cwd=source, check=True)
+    subprocess.run(command + ["--forward"], cwd=source, check=True)
+
+
+def build_386sx_bios(source, workspace, jobs):
+    roms = source / "roms"
+    seabios = roms / "seabios"
+    apply_source_patch(seabios, "seabios-386sx.patch")
+    output = workspace / "seabios-386sx"
+    output.mkdir(exist_ok=True)
+    config = output / ".config"
+    if not config.exists():
+        shutil.copyfile(roms / "config.seabios-128k", config)
+    command = ["make", "-C", seabios, f"OUT={output}/", f"KCONFIG_CONFIG={config}",
+               "CC=gcc", "HOSTCC=gcc", "PYTHON=python3"]
+    subprocess.run(command + ["oldnoconfig"], check=True)
+    subprocess.run(command + ["-j", jobs], check=True)
+    return output / "bios.bin"
+
+
 def build(workspace):
     archive = verified_download(workspace / "downloads", f"https://download.qemu.org/{QEMU}.tar.xz", QEMU_SHA256)
     source = workspace / QEMU
@@ -35,6 +61,7 @@ def build(workspace):
             subprocess.run(["tar", "-xf", archive, "-C", temporary], check=True)
             (Path(temporary) / QEMU).rename(source)
 
+    apply_source_patch(source, "qemu-386sx.patch")
     audio = source / "hw/audio"
     nuked = audio / "book386-nuked"
     nuked.mkdir(exist_ok=True)
@@ -43,15 +70,23 @@ def build(workspace):
         downloaded = verified_download(workspace / "downloads/nuked-opl3", url, sha256)
         copy_if_changed(downloaded, nuked / name)
     copy_if_changed(Path(__file__).with_name("qemu-opl3.c"), audio / "book386-opl3.c")
+    copy_if_changed(Path(__file__).with_name("qemu-covox.c"), audio / "book386-covox.c")
     meson = audio / "meson.build"
-    rule = "system_ss.add(when: 'CONFIG_ADLIB', if_true: files('book386-opl3.c', 'book386-nuked/opl3.c'))"
-    if rule not in meson.read_text(encoding="utf-8"):
-        with meson.open("a", encoding="utf-8") as stream:
-            stream.write(f"\n{rule}\n")
+    rules = (
+        "system_ss.add(when: 'CONFIG_ADLIB', if_true: files('book386-opl3.c', 'book386-nuked/opl3.c'))",
+        "system_ss.add(when: 'CONFIG_ISAPC', if_true: files('book386-covox.c'))",
+    )
+    meson_text = meson.read_text(encoding="utf-8")
+    for rule in rules:
+        if rule not in meson_text:
+            with meson.open("a", encoding="utf-8") as stream:
+                stream.write(f"\n{rule}\n")
 
     objects = workspace / f"{QEMU}-obj"
     objects.mkdir(exist_ok=True)
     prefix = workspace / "install"
+    jobs = os.environ.get("QEMU_JOBS", "4")
+    bios = build_386sx_bios(source, workspace, jobs)
     if not (objects / "build.ninja").is_file():
         subprocess.run(
             [source / "configure", f"--prefix={prefix}", "--target-list=i386-softmmu",
@@ -60,7 +95,8 @@ def build(workspace):
              "--disable-tools", "--disable-werror"],
             cwd=objects, check=True,
         )
-    subprocess.run(["ninja", "-j", os.environ.get("QEMU_JOBS", "4"), "install"], cwd=objects, check=True)
+    subprocess.run(["ninja", "-j", jobs, "install"], cwd=objects, check=True)
+    copy_if_changed(bios, prefix / "share/qemu/book386-bios-386sx.bin")
     print(f"QEMU: {prefix / 'bin/qemu-system-i386'}")
 
 
@@ -68,7 +104,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path)
     args = parser.parse_args()
-    for tool in ("gcc", "ninja", "pkg-config", "tar"):
+    for tool in ("gcc", "ninja", "patch", "pkg-config", "tar"):
         if shutil.which(tool) is None:
             parser.error(f"{tool} is missing; see the local QEMU build prerequisites in README.md")
     for dependency in ("glib-2.0", "pixman-1", "slirp", "sdl2"):

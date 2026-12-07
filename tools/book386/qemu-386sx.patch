@@ -1,0 +1,130 @@
+--- a/hw/i386/isapc.c
++++ b/hw/i386/isapc.c
+@@ -43,6 +43,7 @@
+
+     bool valid_cpu_type = false;
+     static const char * const valid_cpu_types[] = {
++        X86_CPU_TYPE_NAME("386sx"),
+         X86_CPU_TYPE_NAME("486"),
+         X86_CPU_TYPE_NAME("athlon"),
+         X86_CPU_TYPE_NAME("kvm32"),
+--- a/target/i386/cpu.c
++++ b/target/i386/cpu.c
+@@ -3520,6 +3520,13 @@
+         .model_id = "Genuine Intel(R) CPU           T2600  @ 2.16GHz",
+     },
+     {
++        .name = "386sx",
++        .vendor = CPUID_VENDOR_INTEL,
++        .family = 3,
++        .model_id = "Intel 386SX (no 387)",
++        .cache_info = &legacy_intel_cpuid2_cache_info,
++    },
++    {
+         .name = "486",
+         .level = 1,
+         .vendor = CPUID_VENDOR_INTEL,
+--- a/target/i386/tcg/decode-new.c.inc
++++ b/target/i386/tcg/decode-new.c.inc
+@@ -1438,7 +1438,40 @@
+ static void decode_0F(DisasContext *s, CPUX86State *env, X86OpEntry *entry, uint8_t *b)
+ {
+     *b = x86_ldub_code(env, s);
++    if (s->is_386) {
++        switch (*b) {
++        case 0x01: {
++            int modrm = get_modrm(s, env);
++            int group = (modrm >> 3) & 7;
++
++            /* Descriptor instructions require memory; CR4 and INVLPG are newer. */
++            if (group == 5 || group == 7 ||
++                (modrm >= 0xc0 && group != 4 && group != 6)) {
++                goto unsupported;
++            }
++            break;
++        }
++        case 0x20: case 0x22:
++            if (((get_modrm(s, env) >> 3) & 7) > 3) {
++                goto unsupported;
++            }
++            break;
++        case 0x00: case 0x02: case 0x03: case 0x06:
++        case 0x21: case 0x23:
++        case 0x80 ... 0x9f:
++        case 0xa0: case 0xa1: case 0xa3: case 0xa4: case 0xa5:
++        case 0xa8: case 0xa9: case 0xab: case 0xac: case 0xad: case 0xaf:
++        case 0xb2 ... 0xb7: case 0xba ... 0xbf:
++            break;
++        default:
++            goto unsupported;
++        }
++    }
+     do_decode_0F(s, env, entry, b);
++    return;
++
++unsupported:
++    *entry = (X86OpEntry) { .gen = gen_UD };
+ }
+
+ static void decode_63(DisasContext *s, CPUX86State *env, X86OpEntry *entry, uint8_t *b)
+@@ -2616,7 +2649,7 @@
+          * Bits 6-7 of the first byte must be set except in 64-bit mode.
+          * Otherwise the instruction is LES or LDS.  Not allowed in real mode.
+          */
+-        if (PE(s) && !VM86(s)) {
++        if (!s->is_386 && PE(s) && !VM86(s)) {
+             static const int pp_prefix[4] = {
+                 0, PREFIX_DATA, PREFIX_REPZ, PREFIX_REPNZ
+             };
+--- a/target/i386/tcg/emit.c.inc
++++ b/target/i386/tcg/emit.c.inc
+@@ -4697,7 +4697,7 @@
+ {
+     if ((s->flags & (HF_MP_MASK | HF_TS_MASK)) == (HF_MP_MASK | HF_TS_MASK)) {
+         gen_NM_exception(s);
+-    } else {
++    } else if (!s->is_386) {
+         /* needs to be treated as I/O because of ferr_irq */
+         translator_io_start(&s->base);
+         gen_helper_fwait(tcg_env);
+--- a/target/i386/tcg/misc_helper.c
++++ b/target/i386/tcg/misc_helper.c
+@@ -35,6 +35,9 @@
+     env->df = 1 - (2 * ((eflags >> 10) & 1));
+     env->eflags = (env->eflags & ~update_mask) |
+         (eflags & update_mask) | 0x2;
++    if (x86_cpu_family(env->cpuid_version) == 3) {
++        env->eflags &= ~(AC_MASK | ID_MASK);
++    }
+ }
+
+ void helper_into(CPUX86State *env, int next_eip_addend)
+--- a/target/i386/tcg/translate.c
++++ b/target/i386/tcg/translate.c
+@@ -115,6 +115,7 @@
+     bool vex_w; /* used by AVX even on 32-bit processors */
+     bool jmp_opt; /* use direct block chaining for direct jumps */
+     bool cc_op_dirty;
++    bool is_386;
+
+     CCOp cc_op;  /* current CC operation */
+     int mem_index; /* select memory access functions */
+@@ -2467,6 +2468,10 @@
+         gen_exception(s, EXCP07_PREX);
+         return;
+     }
++    /* With no 387 and EM clear, an ESC does not produce a probe result. */
++    if (s->is_386) {
++        return;
++    }
+     mod = (modrm >> 6) & 3;
+     rm = modrm & 7;
+     op = ((b & 7) << 3) | ((modrm >> 3) & 7);
+@@ -3780,6 +3785,7 @@
+     dc->cc_op_dirty = false;
+     /* select memory access functions */
+     dc->mem_index = cpu_mmu_index(cpu, false);
++    dc->is_386 = x86_cpu_family(env->cpuid_version) == 3;
+     dc->cpuid_features = env->features[FEAT_1_EDX];
+     dc->cpuid_ext_features = env->features[FEAT_1_ECX];
+     dc->cpuid_ext2_features = env->features[FEAT_8000_0001_EDX];

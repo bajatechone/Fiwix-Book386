@@ -13,6 +13,7 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Fix a boot stall if an IDE reset, identify command, or transfer-mode setup completes just before the probe waits for its interrupt.
 - Retested the prepared FiwixOS 3.6 image in QEMU 10.2.1 and 86Box 7.0 build 11138 (ICOP-6021). Both reached login and received 3 of 3 replies from the SLiRP gateway, using the ISA NE2000 and RTL8019AS respectively.
 - Add a local QEMU source build with an optional ISA OPL3 device for FM/MIDI playback.
+- Add optional no-coprocessor 386 instruction compatibility and Covox/OSS PCM playback to the local QEMU build.
 - Before tagging `r1`, run `make check` and boot the candidate in the standard VGA 86Box setup.
 
 ## Milestone history

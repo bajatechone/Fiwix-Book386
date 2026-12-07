@@ -23,20 +23,50 @@ case ${BOOK386_QEMU_NET:-0} in
        exit 1 ;;
 esac
 
+cpu=${BOOK386_QEMU_CPU:-486}
+case $cpu in
+    486) cpu=486,fpu=off,vme=off,pse=off ;;
+    386sx) ;;
+    *) printf 'Set QEMU_CPU to 486 or 386sx.\n' >&2
+       exit 1 ;;
+esac
+
 audio=()
 case ${BOOK386_QEMU_OPL3:-0} in
     0) ;;
-    1) if [[ $qemu != "$local_qemu" ]]; then
-           printf 'QEMU_OPL3=1 needs the local OPL3 build. Run make build-qemu first.\n' >&2
-           exit 1
-       fi
-       audio=(-audiodev sdl,id=book386audio -device book386-opl3,audiodev=book386audio) ;;
+    1) audio+=(-device book386-opl3,audiodev=book386audio) ;;
     *) printf 'Set QEMU_OPL3=1 to attach the OPL3 adapter, or omit it to disable audio.\n' >&2
        exit 1 ;;
 esac
 
+case ${BOOK386_QEMU_COVOX:-0} in
+    0) ;;
+    1) # Use an instruction clock so the guest PIT and DAC share paced virtual time.
+       audio+=(-parallel none -device book386-covox,audiodev=book386audio
+               -icount shift=7,align=on -rtc clock=vm) ;;
+    *) printf 'Set QEMU_COVOX=1 to attach the Covox DAC, or omit it to disable Covox.\n' >&2
+       exit 1 ;;
+esac
+
+if [[ ( $cpu == 386sx || ${#audio[@]} -gt 0 ) && $qemu != "$local_qemu" ]]; then
+    printf 'The 386SX, OPL3 and Covox options need the local QEMU build. Run make build-qemu first.\n' >&2
+    exit 1
+fi
+if ((${#audio[@]})); then
+    audio=(-audiodev sdl,id=book386audio "${audio[@]}")
+fi
+
+bios=()
+if [[ $cpu == 386sx ]]; then
+    if [[ ! -r ${BOOK386_QEMU_386_BIOS:-} ]]; then
+        printf 'The 386SX BIOS is missing. Run make build-qemu first.\n' >&2
+        exit 1
+    fi
+    bios=(-bios "$BOOK386_QEMU_386_BIOS")
+fi
+
 # QEMU escapes a literal comma in option values by doubling it.
 image=${1//,/,,}
-exec "$qemu" -machine isapc -accel tcg -cpu 486,fpu=off,vme=off,pse=off \
+exec "$qemu" -machine isapc -accel tcg -cpu "$cpu" "${bios[@]}" \
     -m 16 -vga std "${network[@]}" "${audio[@]}" \
     -snapshot -drive "file=$image,format=raw,if=ide,index=0" -boot c

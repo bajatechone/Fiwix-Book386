@@ -76,7 +76,7 @@ On an x86 Debian-based host such as Ubuntu 26.04 LTS, run `sudo apt update` firs
 | `make build-86box` | Builds and installs the same local copy without invoking APT, if the dependencies are already present. |
 | `make run-86box VM_DIR="/path/to/extracted-vm"` | Runs a prepared VM with the [Book386 hardware profile](tools/book386/86box-book386.cfg). Pass the directory containing `86box.cfg` and the disk images. |
 | `make install-qemu` | Installs Debian/Ubuntu's x86 QEMU and its graphical display support, including `qemu-system-i386`. |
-| `make build-qemu` | Builds QEMU 10.2.1 from source in the project, with ISA OPL3 support. It does not run APT or require root. |
+| `make build-qemu` | Builds QEMU 10.2.1 locally with 386SX, OPL3, and Covox options. It does not run APT or require root. |
 
 86Box is the reference emulator for Book386 testing. From the source checkout, pass a working copy of the extracted preview bundle:
 
@@ -96,22 +96,37 @@ make run-qemu IMAGE="/path/to/FiwixOS.raw"
 
 This uses QEMU's ISA-only PC with 16 MiB RAM, standard VGA, IDE, and temporary disk writes. Networking is off by default; see [Configure networking in QEMU](#configure-networking-in-qemu).
 
-Stock QEMU has no 386SX model. Its 486 model can hide the FPU feature bit, but x87 instructions still execute. Use the 86Box profile to verify 386SX instructions and software floating point on a machine without a coprocessor.
+The default QEMU CPU is still a 486; hiding its FPU flag does not disable x87 execution. Use the local QEMU build for an optional no-coprocessor 386 instruction check. Use 86Box for the 40 MHz Book386-like hardware profile and timing tests.
 
-### Build QEMU locally and enable OPL3
+### Build QEMU locally and enable Book386 options
 
-The source build uses the host's GCC, Make, Ninja, `pkg-config`, Python 3 with virtual environment support, and development files for GLib, pixman, libslirp, and SDL2. On Debian or Ubuntu, the development packages are named `libglib2.0-dev`, `libpixman-1-dev`, `libslirp-dev`, and `libsdl2-dev`. The build downloads the pinned QEMU source and the [Nuked OPL3 core](https://github.com/nukeykt/Nuked-OPL3); the OPL3 license is kept with its source.
+The source build uses the host's GCC, binutils, Make, Ninja, `patch`, `pkg-config`, Python 3 with virtual environment support, and development files for GLib, pixman, libslirp, and SDL2. On Debian or Ubuntu, the development packages are named `libglib2.0-dev`, `libpixman-1-dev`, `libslirp-dev`, and `libsdl2-dev`. The build downloads the pinned QEMU source and the [Nuked OPL3 core](https://github.com/nukeykt/Nuked-OPL3); the OPL3 license is kept with its source.
 
 ```sh
 make build-qemu
-make run-qemu QEMU_OPL3=1
+make run-qemu QEMU_CPU=386sx QEMU_OPL3=1 QEMU_COVOX=1
 ```
 
-The built emulator is `build/emulators/qemu/install/bin/qemu-system-i386`. `make run-qemu` prefers that copy when it exists. `QEMU_OPL3=1` attaches the OPL3 device at `0x388` and sends audio to SDL on the host. Add `QEMU_NET=1` if you also want networking.
+The built emulator is `build/emulators/qemu/install/bin/qemu-system-i386`. `make run-qemu` prefers that copy when it exists. You can enable the options independently:
 
-To play MIDI, install the [audio package](#install-our-packages-into-the-image) and run `midiplay /path/to/song.mid` as root inside FiwixOS. If `/dev/opl3` is missing, create it in the guest with `mknod -m 600 /dev/opl3 c 240 0`. This adds FM/MIDI playback; Covox and OSS PCM playback still use the 86Box setup.
+| Option | What it enables |
+| --- | --- |
+| `QEMU_CPU=386sx` | A 386 instruction-compatibility model with no 387, booting with a patched SeaBIOS. The machine still uses QEMU's ISA PC and MMU model; it does not reproduce the 386SX external bus, ALi chipset, or 40 MHz timing. |
+| `QEMU_OPL3=1` | OPL3 FM/MIDI at `0x388`, through SDL audio. |
+| `QEMU_COVOX=1` | Covox and OSS PCM through an 8-bit parallel DAC at `0x278`, using SDL audio. |
+| `QEMU_NET=1` | ISA NE2000 networking. |
 
-In the local QEMU 10.2.1 build, FiwixOS detected the OPL3 device, played the GM drum audition, and produced stereo audio in a host capture. The gateway ping also passed with both `QEMU_OPL3=1` and `QEMU_NET=1`.
+Install the [audio package](#install-our-packages-into-the-image) before testing playback. Inside FiwixOS, run `midiplay /path/to/song.mid` for OPL3 or `covoxplay -p -r 22050 -w /path/to/audio.wav` for Covox. Use the PIT mode (`-p`) in QEMU: the default 8192 Hz RTC mode played slowly in the retest. If the guest device nodes are missing, create the ones you need as root:
+
+```sh
+mknod -m 600 /dev/opl3 c 240 0
+mknod -m 600 /dev/covox c 241 0
+mknod -m 600 /dev/dsp c 14 3
+mknod -m 600 /dev/dsp1 c 14 19
+mknod -m 600 /dev/mixer c 14 0
+```
+
+With all four options enabled, the prepared FiwixOS image booted as an 80386, passed the software x87 smoke test, played the OPL3 drum audition, and received all three gateway ping replies. The PIT Covox player and both OSS devices reproduced a two-second 440 Hz test tone within 2 Hz in host audio captures.
 
 ### Configure networking in QEMU
 
@@ -249,7 +264,7 @@ Start with `-O2`. Compare throughput, peak memory and binary size on the target 
    sudo umount "$mnt" && sudo losetup -d "$loop" && rmdir "$mnt"
    ```
 
-3. Run `make run-86box`, or `make run-qemu QEMU_OPL3=1` for a temporary MIDI session. Boot the Book386 kernel and install the package as root **inside FiwixOS**. Use the same filename you copied:
+3. Run `make run-86box`, or `make run-qemu QEMU_OPL3=1 QEMU_COVOX=1` for a temporary audio session. Boot the Book386 kernel and install the package as root **inside FiwixOS**. Use the same filename you copied:
 
    ```sh
    cd /opt/book386-packages
