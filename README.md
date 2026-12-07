@@ -2,7 +2,13 @@
 
 Fiwix-Book386 adapts Fiwix, a small Unix-like operating system by Jordi Sanfeliu, for the Book386 laptop. This repository builds the kernel and console tools for an existing bootable FiwixOS disk image. [Upstream Fiwix](https://github.com/mikaku/Fiwix)
 
-**The `book386` branch includes C8 OSS playback and the C9 GD5428 framebuffer console.** The console and audio results come from 86Box.
+**Start here:** [Build and run in 86Box](#build-on-linux) or [build FiwixOS packages on Linux](#build-fiwixos-packages-on-linux). Standard VGA is the default test setup; the [GD5428 framebuffer](#graphics-on-the-386sx) is optional. You don't need a physical Book386 to work on the kernel.
+
+## Project revisions
+
+Fiwix-Book386 uses one revision for the whole project: `r1`, `r2`, `r3`, and so on. A revision covers the kernel, drivers, tools, and docs at the same commit on `book386`. When cutting a revision, add an entry to [CHANGELOG.md](CHANGELOG.md) and tag that commit (for example, `git tag -a r1 -m "Fiwix-Book386 r1"`). If you publish an emulator bundle, use the same revision in its filename, such as `Fiwix-Book386-r1-86Box.zip`.
+
+`r1` is the planned first revision under this scheme. The older audio and graphics milestone names identify historical test results.
 
 ## What it can do
 
@@ -10,10 +16,10 @@ Fiwix-Book386 adapts Fiwix, a small Unix-like operating system by Jordi Sanfeliu
 - Run programs that use the 486 `CMPXCHG` instruction. The kernel emulates it on the 386 so musl's locking code can run without an illegal-instruction error from that instruction.
 - Use `/swapfile` on the main disk when RAM fills up. Fiwix finds the disk space set aside for the file when it turns swap on, then uses that space directly. A separate swap partition or drive is optional.
 - Use wired networking through the Book386's Realtek RTL8019AS Ethernet adapter on models that have it.
-- Play MIDI through OPL3 and digital audio through a Covox-compatible sound device. [Sound tools](tools/book386/audio/README.md)
+- Play MIDI through OPL3 and digital audio through a Covox-compatible sound device. [Audio status](tools/book386/audio/AUDIO-STATUS.md)
 - Let an Open Sound System (OSS) player send uncompressed audio through `/dev/dsp` and adjust playback volume through `/dev/mixer`. The driver accepts 8-bit unsigned or 16-bit signed little-endian audio, mono or stereo, at input rates from 8 to 48 kHz. It converts that input to 8-bit mono at 8,192 samples per second for the default Covox output.
 
-With C8, the console test player streamed a 44.1 kHz stereo WAV from disk while the guest ran a disk checksum and an integer workload. It played all 131,072 converted samples without the playback queue running empty. The in-memory test also passed. Compatibility with other OSS applications is still open. [C8 test results](tools/book386/audio/C8-RESULTS.md) · [Development changelog](CHANGELOG.md)
+In 86Box, the console test player streamed a 44.1 kHz stereo WAV from disk while the guest ran a disk checksum and an integer workload. It played all 131,072 converted samples without the playback queue running empty. The in-memory test also passed. Compatibility with other OSS applications is still open. [OSS playback test results](tools/book386/audio/C8-RESULTS.md)
 
 ## Graphics on the 386SX
 
@@ -51,90 +57,137 @@ hardware FPU detection, software x87 support, and 386 CMPXCHG compatibility.
 On an x86 Linux desktop such as Debian, Ubuntu or Pop!_OS, run:
 
 ```sh
+sudo apt update
 sudo apt install git build-essential binutils python3
 git clone --branch book386 https://github.com/bajatechone/Fiwix-Book386.git
 cd Fiwix-Book386
 make -j4
-make book386-tests
 ```
 
-The build creates `fiwix` (the kernel), `System.map.gz` (for diagnostics), and console tools and test audio under `build/book386-tests/`. Run `make check` to run the host tests on a Linux system that can execute 32-bit x86 programs.
+`make -j4` creates `fiwix` (the kernel) and `System.map.gz` (for diagnostics). The [test suites](#optional-test-suites) are separate targets.
 
-## Install into a FiwixOS image
+## Set up emulators on Debian or Ubuntu
 
-Start with a bootable FiwixOS image and shut down its guest. Work on a copy. Put the new `fiwix` and `System.map.gz` where the image already stores the kernel. On the test image that is the first partition, which FiwixOS mounts as `/boot`. Keep its boot menu, root disk setting and disk geometry. Copy `ossplay`, `covoxplay`, and `midiplay` from `build/book386-tests/bin/` into `/usr/bin` on the root partition. Keep all three files executable.
+On an x86 Debian-based host such as Ubuntu 26.04 LTS, run `sudo apt update` first. Ubuntu needs the Universe repository enabled for some emulator dependencies.
 
-## Run in 86Box
+| Command | What it does |
+| --- | --- |
+| `make install-86box` | Installs host build dependencies with APT and builds the 86Box 7.0 development revision `d5bd34e6a` used by the preview. Installs it, the project profile, and a ROM set from the same development period in `build/emulators/86box/7.0-dev/install/`. |
+| `make build-86box` | Builds and installs the same local copy without invoking APT, if the dependencies are already present. |
+| `make run-86box VM_DIR="/path/to/extracted-vm"` | Runs a prepared VM with the [Book386 hardware profile](tools/book386/86box-book386.cfg). Pass the directory containing `86box.cfg` and the disk images. |
+| `make install-qemu` | Installs Debian/Ubuntu's x86 QEMU and its graphical display support, including `qemu-system-i386`. |
 
-The tested setup used the **[ALi M1217] AAEON SBC-350A** machine with an Intel 386SX at 40 MHz, 16 MiB of RAM, no math coprocessor, and a Cirrus Logic GD5401 ISA display adapter. The tests used the CPU interpreter. Use the copied image as the first IDE drive and keep the image's original geometry. In **Ports (COM & LPT)**, enable LPT2 at `0x278` and select **LPT DAC / Covox Speech Thing**. [86Box port settings](https://86box.readthedocs.io/en/latest/settings/ports.html)
+86Box is the reference emulator for Book386 testing. From the source checkout, pass a working copy of the extracted preview bundle:
 
-
-```ini
-[Machine]
-cpu_family = i386sx
-cpu_multi = 1
-cpu_speed = 40000000
-cpu_use_dynarec = 0
-machine = sbc350a
-mem_size = 16384
-
-[Video]
-gfxcard = cl_gd5401_isa
-
-[Input devices]
-keyboard_type = keyboard_at
-mouse_type = logibus
-tablet_type = none
-
-[Network]
-net_01_card = ne2kpnp
-net_01_link = 0
-net_01_net_type = slirp
-net_02_link = 0
-net_03_link = 0
-net_04_link = 0
-
-[Storage controllers]
-hdc_1 = none
-
-[Hard disks]
-hdd_01_fn = FiwixOS-COVOX-C8.img
-hdd_01_ide_channel = 0:0
-hdd_01_parameters = 63, 16, 2080, 0, ide
-hdd_01_speed = ramdisk
-hdd_02_fn = Fiwix-SWAP-C8.img
-hdd_02_ide_channel = 0:1
-hdd_02_parameters = 63, 16, 134, 0, ide
-hdd_02_speed = ramdisk
-
-[Realtek RTL8019AS #1]
-mac = ce:09:4f
-
-[Novell NE2000 #1]
-mac = d4:33:64
-irq = 9
-
-[File (COM) #1]
-path = serial.log
-append = 1
-flush = 1
-input_loop = 0
-
-[Ports (COM & LPT)]
-lpt2_device = lpt_dac
-lpt2_enabled = 1
-serial1_device = file
-
-[AdLib Gold #1]
-surround = 0
-receive_input = 0
-
-[Sound]
-sndcard = sb16
-
-[System MIDI]
-midi = 0
+```sh
+make run-86box VM_DIR="/path/to/Fiwix-Book386-C8-Portable"
 ```
+
+The project profile uses the **ICOP-6021**, whose ALi M6117 chipset matches the Book386. It sets a **40 MHz 386SX, no coprocessor, 16 MiB RAM, the CPU interpreter, ISA VGA, and IDE storage**. The launcher applies these settings to a temporary config and keeps the VM's disk paths and geometry. The first boot on this board may require entering BIOS setup and auto-detecting the IDE disks. For Covox tests, set the board's parallel port to `0x278` in BIOS. The profile still needs guest boot and peripheral testing.
+
+To reproduce the published preview tests on the AAEON SBC-350A, add `PROFILE=existing` to the same command. Use that option for a manually configured [GD5428 framebuffer VM](docs/video/book386-gd5428.md) as well.
+
+QEMU is useful for a quick boot check with a bootable raw IDE disk and the standard VGA menu entry:
+
+```sh
+make run-qemu IMAGE="/path/to/FiwixOS.raw"
+```
+
+This uses QEMU's ISA-only PC with 16 MiB RAM, standard VGA, IDE, no network, and temporary disk writes. Stock QEMU has no 386SX model. Its 486 model can hide the FPU feature bit, but x87 instructions still execute. Use the 86Box profile to verify 386SX instructions and software floating point on a machine without a coprocessor.
+
+## Boot your build in 86Box
+
+To start from a fresh [official FiwixOS 3.6 disk](https://www.fiwix.org/downloads.html):
+
+```sh
+sudo apt install e2fsprogs
+make install-86box
+make -j4 prepare-image
+make run-86box
+```
+
+`prepare-image` downloads the 290 MiB raw-disk archive from `fiwix.org`, checks its published SHA-256, and caches it in `build/images/downloads/`. It builds the kernel and creates `build/images/book386/FiwixOS-Book386.raw` (1 GiB) and a matching `86box.cfg`. GRUB defaults to **Fiwix-Book386 (standard VGA)** and still offers the original FiwixOS kernel. The build adds `/fiwix-book386` and `/System.map-book386.gz` to the boot partition. No root access is needed to prepare the disk.
+
+The generated disk keeps guest changes. To make a fresh VM without replacing it, use `make prepare-image VM_DIR=build/images/another-vm`, then pass that same `VM_DIR` to `make run-86box`. After `make install-qemu`, `make run-qemu` also picks up the generated disk by default and uses temporary writes.
+
+To add the optional audio players, follow [Install our packages into the image](#install-our-packages-into-the-image).
+
+### Reuse an older preview image
+
+1. Run `make install-86box` as described above, or use an existing [86Box](https://github.com/86Box/86Box/releases) installation with its [ROM set](https://86box.readthedocs.io/en/stable/usage/roms.html).
+2. Extract a working copy of the [existing 86Box preview bundle](https://github.com/bajatechone/Fiwix-Book386/releases/tag/c8-86box-tech-preview.1). It includes the bootable FiwixOS disk images, emulator settings, and launcher. From the source checkout, run `make run-86box VM_DIR=...` as above. If you use an existing 86Box installation on your `PATH`, you can also run `python3 start-86box.py` from the preview directory. Check that the original image boots, then shut down the guest and close 86Box.
+3. From the source checkout on Ubuntu, attach the main disk image from the working copy. Replace the example path below with the path to your extracted image:
+
+   ```sh
+   loop=$(sudo losetup --find --show --partscan /path/to/preview/FiwixOS-COVOX-C8.img)
+   lsblk "$loop"
+   ```
+
+   The first partition is the guest's `/boot`. Once `lsblk` shows it, install the build there and detach the image before restarting 86Box:
+
+   ```sh
+   boot_dir=$(mktemp -d)
+   sudo mount "${loop}p1" "$boot_dir" &&
+       sudo cp fiwix System.map.gz "$boot_dir/"
+   sudo umount "$boot_dir"
+   sudo losetup -d "$loop"
+   rmdir "$boot_dir"
+   ```
+
+4. Launch 86Box again and boot the standard VGA entry. Log in and check `uname -a` for the new kernel build timestamp.
+
+## Optional test suites
+
+The suites use the same source revision as the kernel. Build or run them only when you need them:
+
+| Command | Purpose |
+| --- | --- |
+| `make guest-tests` | Build Fiwix programs, test scripts, and audio fixtures under `build/book386-tests/`. This works without building the kernel. |
+| `make host-tests` | Run the host tests on Linux without building or booting the kernel. Use a host that can execute 32-bit x86 programs. |
+| `make check` | Check the instruction set of an already-built `fiwix` binary, then run the host tests. |
+
+Use a separate copy of the 86Box disk image for guest tests. With the VM off, copy only the programs and fixtures needed for the test to the guest's root partition. For example, copy `ossplay`, `covoxplay`, and `midiplay` from `build/book386-tests/bin/` to `/usr/bin` for audio testing; keep them executable. The guest tools and fixtures are never linked into `fiwix`.
+
+## Build FiwixOS packages on Linux
+
+Run `make packages` on Ubuntu with the same build tools as the kernel. It writes an installable `fiwix-book386-audio_*_i386.ipk` to `build/packages/`. This builds the standalone `ossplay`, `covoxplay`, and `midiplay` programs without building the kernel or test suites. A clean checkout at tag `r1` produces package version `1`; Git development builds use `0+git.<commit>`.
+
+These players use Fiwix system calls directly and do not need a C library. Third-party packages that use libc will need host-side build recipes and a Fiwix-targeted toolchain with the matching Fiwix Newlib headers and libraries.
+
+### Target for new software
+
+Build on Linux for a 40 MHz 386SX with 16 MiB RAM and no math coprocessor. Our players are static 32-bit i386 binaries; their build explicitly enables software floating point and disables MMX and SSE. Prefer integer or fixed-point arithmetic for frequent operations such as audio conversion. Verify that the final executable, including any linked libraries, works on the no-FPU 86Box profile.
+
+Start with `-O2`. Compare throughput, peak memory and binary size on the target profile before switching flags or adding caches, larger buffers, or dependencies. The Ubuntu host's speed and the QEMU smoke-test profile cannot tell us how a change will perform on a 386SX.
+
+### Install our packages into the image
+
+1. On Ubuntu, run `make packages` and note the `.ipk` filename it prints.
+2. Shut down the guest and close the emulator. From the source checkout, attach the image and copy the `.ipk` to its root filesystem. Replace the example package filename below with the one your build produced. Partition `p2` is the root filesystem of the image created by `make prepare-image`.
+
+   ```sh
+   pkg=build/packages/fiwix-book386-audio_0+git.ba7313d_i386.ipk
+   loop=$(sudo losetup --find --show --partscan build/images/book386/FiwixOS-Book386.raw) &&
+       mnt=$(mktemp -d) &&
+       sudo mount "${loop}p2" "$mnt" &&
+       sudo install -Dm644 "$pkg" "$mnt/opt/book386-packages/${pkg##*/}"
+   ```
+
+   After the copy, unmount the filesystem and detach the image before starting 86Box:
+
+   ```sh
+   sudo umount "$mnt" && sudo losetup -d "$loop" && rmdir "$mnt"
+   ```
+
+3. Run `make run-86box`, boot the Book386 kernel, and install the package as root **inside FiwixOS**. Use the same filename you copied:
+
+   ```sh
+   cd /opt/book386-packages
+   opkg install ./fiwix-book386-audio_0+git.ba7313d_i386.ipk
+   opkg files fiwix-book386-audio
+   ```
+
+   The players are installed in `/usr/bin`. Use 86Box for an install you want to keep: `make run-qemu` discards guest writes when it exits.
 
 ## Intended Book386 setup
 

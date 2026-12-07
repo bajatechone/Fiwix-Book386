@@ -15,18 +15,15 @@ mkdir -p -- "$output"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-for name in iopermtest kernelbench mempressure swapctl swappressure opltest ossplay; do
+for name in iopermtest kernelbench mempressure swapctl swappressure opltest; do
     gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
         -nostdlib -no-pie -static -Wl,--build-id=none \
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
 done
 
-for name in covoxplay covoxtest; do
-    extra=(); [[ $name == covoxtest ]] && extra=(-DCOVOX_TEST)
-    gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
-        -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none "${extra[@]}" \
-        "$book386/guest/start.S" "$book386/guest/covoxplay.c" -o "$output/$name"
-done
+gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+    -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none -DCOVOX_TEST \
+    "$book386/guest/start.S" "$book386/guest/covoxplay.c" -o "$output/covoxtest"
 
 # The fixed integer workload used in the C5/C6 guest benchmarks.
 gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
@@ -67,8 +64,6 @@ ld -m elf_i386 -o "$output/x87-capture" "$scratch/x87.o"
 install -m 755 "$book386/guest"/{consoletest,kerneltest,memtest,swaptest} \
     "$x87"/{x87test,x87conformance} "$output/"
 audio="$book386/audio"
-gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
-    -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none \
-    "$audio/src/start.S" "$audio/src/midiplay.c" -o "$output/midiplay"
+bash "$book386/build-audio-tools.sh" "$output"
 python3 "$audio/tools/make-audition.py" "$1/share/midi"
 printf 'Guest programs written to %s\n' "$output"

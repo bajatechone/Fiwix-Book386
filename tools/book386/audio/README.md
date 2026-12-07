@@ -7,6 +7,8 @@ installation. A1/A2 audible playback was reported working in 86Box with SB16
 and Nuked OPL3; AdLib Gold was silent. A3/A4 are host-tested, not hardware-
 validated. Physical Book386 validation is pending.
 
+See [Audio status](AUDIO-STATUS.md) for the current PCM and OSS test results.
+
 ## ABI
 
 `/dev/opl3` is a private character device (major 240 minor 0), root-only on
@@ -38,6 +40,6 @@ python3 tools/book386/audio/tools/make-four-bank.py
 ```
 
 Instrument timbres are original FM approximations, not professionally tuned
-or sample-based. The separate [Covox PCM driver](COVOX.md) is now available as C6 development
-code. Native MP3 and OSS support remain future work.
+or sample-based. The separate [Covox PCM driver](COVOX.md) also supports
+OSS PCM playback.
 See BANK.md for patch details.

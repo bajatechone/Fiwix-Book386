@@ -89,6 +89,10 @@ $(error BOOK386_GFX_V20_FB=1 requires BOOK386_GFX_V20=1)
 endif
 endif
 BOOK386_GFX_DIR := drivers/video/book386gfx
+BOOK386_86BOX_DIR := build/emulators/86box/7.0-dev
+PROFILE ?= book386
+VM_DIR ?= build/images/book386
+IMAGE ?= $(VM_DIR)/FiwixOS-Book386.raw
 ifeq ($(BOOK386_GFX_V20),1)
 ifneq ($(CCEXE),gcc)
 $(error BOOK386_GFX_V20=1 requires CCEXE=gcc)
@@ -140,18 +144,58 @@ ifeq ($(CCEXE),tcc)
 	$(LD) -Wl,-Ttext=$(TEXTADDR) $(LDFLAGS) $(OBJS) -o fiwix
 endif
 
-.PHONY: all clean book386-softfloat book386-tests check check-isa
+.PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages check check-isa
+.PHONY: install-86box build-86box run-86box install-qemu run-qemu
+.PHONY: prepare-image
 
 book386-softfloat:
 	$(MAKE) -C $(SOFTFLOAT_DIR) CC=$(CROSS_COMPILE)gcc AR=$(CROSS_COMPILE)ar SOFTFLOAT_OPTS='$(SOFTFLOAT_FLAGS)'
 
-book386-tests:
+guest-tests:
 	bash tools/book386/build-guest-tests.sh build/book386-tests
+
+book386-tests: guest-tests
+
+packages:
+	bash tools/book386/build-packages.sh build/packages
+
+prepare-image: export BOOK386_VM_DIR := $(VM_DIR)
+prepare-image: all
+	python3 tools/book386/prepare-image.py "$$BOOK386_VM_DIR"
+
+install-86box:
+	sudo apt-get install git build-essential cmake ninja-build pkg-config python3 \
+		libfreetype-dev libpng-dev zlib1g-dev libzstd-dev libarchive-dev libsdl3-dev \
+		libopenal-dev librtmidi-dev libfluidsynth-dev libsndfile1-dev libslirp-dev \
+		libx11-dev libxi-dev libevdev-dev libxkbcommon-dev libxkbcommon-x11-dev libserialport-dev \
+		libvdeplug-dev qt6-base-dev qt6-base-private-dev qt6-tools-dev \
+		qt6-tools-dev-tools qt6-l10n-tools
+	$(MAKE) build-86box
+
+build-86box:
+	env -u CC -u LD -u CFLAGS -u LDFLAGS -u LANG \
+		bash tools/book386/build-86box.sh "$(BOOK386_86BOX_DIR)"
+
+run-86box: export BOOK386_VM_DIR := $(VM_DIR)
+run-86box: export BOOK386_VM_PROFILE := $(PROFILE)
+run-86box:
+	python3 tools/book386/run-86box.py "$$BOOK386_VM_DIR" \
+		"$(abspath $(BOOK386_86BOX_DIR))/install/bin/86Box" "$$BOOK386_VM_PROFILE"
+
+install-qemu:
+	sudo apt-get install qemu-system-x86 qemu-system-gui
+
+run-qemu: export BOOK386_QEMU_IMAGE := $(IMAGE)
+run-qemu:
+	bash tools/book386/run-qemu.sh "$$BOOK386_QEMU_IMAGE"
 
 check-isa:
 	python3 tools/book386/check-isa.py fiwix
 
 check: check-isa
+	$(MAKE) host-tests
+
+host-tests:
 	bash tools/book386/run-host-tests.sh
 
 clean:
@@ -159,5 +203,4 @@ clean:
 	@for n in $(DIRS) ; do (cd $$n ; $(MAKE) clean) || exit ; done
 	$(MAKE) -C $(SOFTFLOAT_DIR) clean
 	rm -f *.o fiwix System.map.gz include/fiwix/version.h
-	rm -rf build/book386-tests
-
+	rm -rf build/book386-tests build/packages

@@ -12,6 +12,9 @@ net/lwip/liblwip.a
 /net/lwip-STABLE-*/
 /softfloat/build/*/softfloat.a
 /build/book386-tests/
+/build/packages/
+/build/emulators/
+/build/images/
 /tools/book386/x87/conformance/X87CAP.COM
 /tools/book386/x87/conformance/x87-capture
 /tools/book386/x87/conformance/modern-reference.bin

@@ -1,0 +1,14 @@
+# Fiwix-Book386 project notes
+
+- Work on the `book386` branch for this fork. Use one revision for the whole project (`r1`, `r2`, …), including the kernel, drivers, tools, and docs. C8, C9, and earlier milestone labels identify historical tests. Record project revisions in `CHANGELOG.md`.
+- Target Debian-based development hosts, with Ubuntu 26.04 LTS as the current baseline. Build on the Linux host and run the result in FiwixOS. The physical Book386 is currently unavailable. Use the 86Box 7.0 development revision `d5bd34e6a` and the checked-in ALi M6117 profile: 40 MHz 386SX, no coprocessor, 16 MiB RAM, and standard VGA. The new profile still needs guest validation. Use `PROFILE=existing` with `make run-86box` for the older AAEON preview and the manual GD5428 setup. Stock QEMU is an ISA/VGA boot check only; its 486 still executes x87 even with the FPU flag hidden.
+- Keep the default `make -j4` build limited to the kernel and its symbol map. `make guest-tests` builds optional guest tools and fixtures; `make host-tests` runs host tests independently. `make check` checks an already-built kernel and runs the host tests.
+- Keep package builds separate from both the kernel and the test suites. `make packages` builds a FiwixOS `.ipk` for the three audio players on Linux. Third-party packages that use libc still need a Linux-hosted Fiwix cross-toolchain with matching Newlib headers and libraries.
+- Build new target software for the 386SX instruction set and 16 MiB RAM, with no hardware FPU dependency. Use 32-bit i386 code and prefer integer or fixed-point work in hot paths. Verify the linked binary and its libraries, including handwritten assembly, for target compatibility. Use `-O2` as a starting point; compare speed, peak memory and binary size on the 40 MHz no-FPU 86Box profile before adopting changes that trade one for another. Keep intentional x87 compatibility tests optional.
+- `make prepare-image` builds a fresh VM disk from the checksum-pinned official FiwixOS 3.6 raw image. Keep the upstream kernel and its GRUB entries available and preserve the disk layout. Never overwrite a prepared VM disk on a rerun.
+- See `README.md` for the build, emulator, and package-install commands. Keep the current project status in `CHANGELOG.md` and detailed validation in the linked reports. `r1` is planned; the current kernel build and package installation still need verification in 86Box before treating them as tested in the guest.
+
+## Backlog
+
+- Clean up the GitHub repository before a future release. Review the README, docs, changelog, release titles, and download names for stale or inconsistent notation. Use the whole-project revision in current material and keep older milestone names where they identify historical test results. Preserve working links to published releases and reports.
+- Include the optional emulator setup and image preparation targets with the eventual distribution.
