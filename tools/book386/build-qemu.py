@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and install QEMU with the Book386 CPU and audio options locally."""
+"""Build and install QEMU with the Book386 CPU, audio and graphics options."""
 
 import argparse
 import fcntl
@@ -14,6 +14,10 @@ from downloads import verified_download
 
 QEMU = "qemu-10.2.1"
 QEMU_SHA256 = "a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1"
+# Match the GD5428 ISA option ROM in build-86box.sh's pinned ROM set.
+GD5428_ROM_URL = ("https://raw.githubusercontent.com/86Box/roms/"
+                 "04c9e2cd5d6e4972bbaa496ec44340d24799a048/video/cirruslogic/5428.bin")
+GD5428_ROM_SHA256 = "5923c0e8e37511a1d6257c808838261c5aa9ba52488acc8755498b29530172e4"
 NUKED_REVISION = "765ec962e473aeb767e4cba74ffdc8f588ffbfe8"
 NUKED_FILES = {
     "opl3.c": "59eb873fdb6d52bc7977a0fcbb97c1bae03dd71cc88e3acddbcc01b7121bfe03",
@@ -62,6 +66,7 @@ def build(workspace):
             (Path(temporary) / QEMU).rename(source)
 
     apply_source_patch(source, "qemu-386sx.patch")
+    apply_source_patch(source, "qemu-gd5428.patch")
     audio = source / "hw/audio"
     nuked = audio / "book386-nuked"
     nuked.mkdir(exist_ok=True)
@@ -87,6 +92,7 @@ def build(workspace):
     prefix = workspace / "install"
     jobs = os.environ.get("QEMU_JOBS") or subprocess.check_output(["nproc"], text=True).strip()
     bios = build_386sx_bios(source, workspace, jobs)
+    gd5428_rom = verified_download(workspace / "downloads/cirrus", GD5428_ROM_URL, GD5428_ROM_SHA256)
     if not (objects / "build.ninja").is_file():
         subprocess.run(
             [source / "configure", f"--prefix={prefix}", "--target-list=i386-softmmu",
@@ -97,6 +103,7 @@ def build(workspace):
         )
     subprocess.run(["ninja", "-j", jobs, "install"], cwd=objects, check=True)
     copy_if_changed(bios, prefix / "share/qemu/book386-bios-386sx.bin")
+    copy_if_changed(gd5428_rom, prefix / "share/qemu/book386-gd5428-isa.rom")
     print(f"QEMU: {prefix / 'bin/qemu-system-i386'}")
 
 

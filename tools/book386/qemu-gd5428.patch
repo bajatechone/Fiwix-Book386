@@ -1,0 +1,101 @@
+--- a/hw/display/cirrus_vga_isa.c
++++ b/hw/display/cirrus_vga_isa.c
+@@ -41,6 +41,7 @@
+     ISADevice parent_obj;
+
+     CirrusVGAState cirrus_vga;
++    bool gd5428;
+ };
+
+ static void isa_cirrus_vga_realizefn(DeviceState *dev, Error **errp)
+@@ -50,10 +51,13 @@
+     ISACirrusVGAState *d = ISA_CIRRUS_VGA(dev);
+     VGACommonState *s = &d->cirrus_vga.vga;
+
+-    /* follow real hardware, cirrus card emulated has 4 MB video memory.
+-       Also accept 8 MB/16 MB for backward compatibility. */
+-    if (s->vram_size_mb != 4 && s->vram_size_mb != 8 &&
+-        s->vram_size_mb != 16) {
++    if (d->gd5428) {
++        if (s->vram_size_mb != 2) {
++            error_setg(errp, "The Book386 GD5428 needs vgamem_mb=2");
++            return;
++        }
++    } else if (s->vram_size_mb != 4 && s->vram_size_mb != 8 &&
++               s->vram_size_mb != 16) {
+         error_setg(errp, "Invalid cirrus_vga ram size '%u'",
+                    s->vram_size_mb);
+         return;
+@@ -60,11 +64,16 @@
+     if (!vga_common_init(s, OBJECT(dev), errp)) {
+         return;
+     }
+-    cirrus_init_common(&d->cirrus_vga, OBJECT(dev), CIRRUS_ID_CLGD5430, 0,
++    cirrus_init_common(&d->cirrus_vga, OBJECT(dev),
++                       d->gd5428 ? CIRRUS_ID_CLGD5428 : CIRRUS_ID_CLGD5430, 0,
+                        isa_address_space(isadev),
+                        isa_address_space_io(isadev));
+     s->con = graphic_console_init(dev, 0, s->hw_ops, s);
+-    rom_add_vga(VGABIOS_CIRRUS_FILENAME);
++    if (rom_add_vga(d->gd5428 ? "book386-gd5428-isa.rom"
++                             : VGABIOS_CIRRUS_FILENAME) < 0) {
++        error_setg(errp, "Could not load the ISA Cirrus VGA BIOS");
++        return;
++    }
+     /* XXX ISA-LFB support */
+     /* FIXME not qdev yet */
+ }
+@@ -74,6 +83,7 @@
+                        cirrus_vga.vga.vram_size_mb, 4),
+     DEFINE_PROP_BOOL("blitter", struct ISACirrusVGAState,
+                      cirrus_vga.enable_blitter, true),
++    DEFINE_PROP_BOOL("book386-gd5428", struct ISACirrusVGAState, gd5428, false),
+ };
+
+ static void isa_cirrus_vga_class_init(ObjectClass *klass, const void *data)
+--- a/hw/display/cirrus_vga.c
++++ b/hw/display/cirrus_vga.c
+@@ -797,6 +797,25 @@
+ static int cirrus_bitblt_videotovideo_copy(CirrusVGAState * s)
+ {
++    /* On the GD5428, zero source pitch repeats the same row. */
++    if (s->device_id == CIRRUS_ID_CLGD5428 && !s->cirrus_blt_srcpitch &&
++        s->cirrus_blt_dstpitch > 0 && s->cirrus_rop == cirrus_bitblt_rop_fwd_src) {
++        uint32_t dst = s->cirrus_blt_dstaddr;
++        uint32_t src = s->cirrus_blt_srcaddr;
++        int pitch = s->cirrus_blt_dstpitch;
++        int width = s->cirrus_blt_width;
++        int height = s->cirrus_blt_height;
++
++        if (blit_is_unsafe(s, true) || src + width > s->real_vram_size) {
++            return 0;
++        }
++        for (int row = 0; row < height; row++) {
++            cirrus_bitblt_rop_fwd_src(s, dst + row * pitch, src, 0, 0, width, 1);
++        }
++        cirrus_invalidate_region(s, dst, pitch, width, height);
++        return 1;
++    }
++
+     if (blit_is_unsafe(s, false))
+         return 0;
+
+     return cirrus_do_copy(s, s->cirrus_blt_dstaddr - s->vga.params.start_addr,
+@@ -2864,12 +2864,12 @@
+         rop_to_index[CIRRUS_ROP_NOTSRC] = 13;
+         rop_to_index[CIRRUS_ROP_NOTSRC_OR_DST] = 14;
+         rop_to_index[CIRRUS_ROP_NOTSRC_AND_NOTDST] = 15;
+-        s->device_id = device_id;
+-        if (is_pci)
+-            s->bustype = CIRRUS_BUSTYPE_PCI;
+-        else
+-            s->bustype = CIRRUS_BUSTYPE_ISA;
+     }
++    s->device_id = device_id;
++    /* The GD5428 encodes the ISA bus differently from the GD543x. */
++    s->bustype = is_pci ? CIRRUS_BUSTYPE_PCI
++               : device_id == CIRRUS_ID_CLGD5428 ? 0x38
++               : CIRRUS_BUSTYPE_ISA;
+
+     /* Register ioport 0x3b0 - 0x3df */
+     memory_region_init_io(&s->cirrus_vga_io, owner, &cirrus_vga_io_ops, s,

@@ -369,8 +369,10 @@ static int elf_load_interpreter(struct inode *ii)
 	start = (elf32_ph->p_vaddr + elf32_ph->p_filesz) + MMAP_START;
 	length = end - start;
 
-	/* this will generate a page fault which will load the page in */
-	memset_b((void *)start, 0, length);
+	/* Leave read-only file mappings alone when there is no BSS tail. */
+	if((elf32_ph->p_flags & PF_W) || elf32_ph->p_memsz > elf32_ph->p_filesz) {
+		memset_b((void *)start, 0, length);
+	}
 
 	/* setup the BSS section */
 	start = (elf32_ph->p_vaddr + elf32_ph->p_filesz) + MMAP_START;
@@ -525,8 +527,10 @@ int elf_load(struct inode *i, struct binargs *barg, struct sigcontext *sc, char 
 	start = elf32_ph->p_vaddr + elf32_ph->p_filesz;
 	length = end - start;
 
-	/* this will generate a page fault which will load the page in */
-	memset_b((void *)start, 0, length);
+	/* Leave read-only file mappings alone when there is no BSS tail. */
+	if((elf32_ph->p_flags & PF_W) || elf32_ph->p_memsz > elf32_ph->p_filesz) {
+		memset_b((void *)start, 0, length);
+	}
 
 	/* setup the BSS section */
 	start = elf32_ph->p_vaddr + elf32_ph->p_filesz;

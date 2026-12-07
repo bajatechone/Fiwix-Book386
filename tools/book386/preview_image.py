@@ -75,11 +75,7 @@ def write_media(media, tools):
                     wav_path, media / "audition.mp3"], check=True)
 
 
-def install_preview(image, work, tools, cache, offset, size):
-    rootfs = work / "root.ext2"
-    subprocess.run(["dd", f"if={image}", f"of={rootfs}", "bs=1M", f"skip={offset}",
-                    f"count={size}", "iflag=skip_bytes,count_bytes", "status=none"], check=True)
-    files = work / "preview"
+def stage_preview(files, work, rootfs, tools, cache):
     build_audio(files, work, rootfs, tools, cache)
     write_media(files / "usr/share/book386", tools)
 
@@ -88,44 +84,7 @@ def install_preview(image, work, tools, cache, offset, size):
     network.write_text(NETWORK, encoding="ascii")
     profile = files / "root/.bash_profile"
     profile.parent.mkdir()
-    subprocess.run(["debugfs", "-R", "dump /root/.bash_profile preview/root/.bash_profile", rootfs],
+    subprocess.run(["debugfs", "-R", f"dump /root/.bash_profile {profile.relative_to(work)}", rootfs],
                    cwd=work, check=True)
     with profile.open("a", encoding="ascii") as stream:
         stream.write("\nprintf '\\nBook386 preview: run book386-demo for audio and networking.\\n'\n")
-
-    def exists(destination):
-        return subprocess.check_output(["debugfs", "-R", f"stat {destination}", rootfs],
-                                       text=True, stderr=subprocess.DEVNULL).startswith("Inode:")
-
-    commands = []
-    originals = []
-    for path in sorted(files.rglob("*")):
-        destination = "/" + path.relative_to(files).as_posix()
-        if path.is_dir():
-            if not exists(destination):
-                commands.append(f"mkdir {destination}")
-            continue
-        if exists(destination):
-            commands.append(f"rm {destination}")
-        commands.append(f"write {path.relative_to(work)} {destination}")
-        commands.append(f"dump {destination} verify-{len(originals)}")
-        originals.append(path)
-
-    commands.append("cd /dev")
-    for name, (major, minor) in DEVICES.items():
-        if not exists(f"/dev/{name}"):
-            commands.extend((f"mknod {name} c {major} {minor}", f"set_inode_field {name} mode 020600"))
-    patch = work / "preview.cmd"
-    patch.write_text("\n".join(commands) + "\n", encoding="ascii")
-    subprocess.run(["debugfs", "-w", "-f", patch, rootfs], cwd=work, check=True)
-    for number, original in enumerate(originals):
-        if original.read_bytes() != (work / f"verify-{number}").read_bytes():
-            raise ValueError(f"could not verify /{original.relative_to(files)}")
-    for name, (major, minor) in DEVICES.items():
-        stat = subprocess.check_output(["debugfs", "-R", f"stat /dev/{name}", rootfs], text=True)
-        if f"Device major/minor number: {major}:{minor:02d}" not in stat:
-            raise ValueError(f"could not verify /dev/{name}")
-    subprocess.run(["e2fsck", "-fn", rootfs], check=True)
-    with image.open("r+b") as disk, rootfs.open("rb") as partition:
-        disk.seek(offset)
-        shutil.copyfileobj(partition, disk)

@@ -18,6 +18,12 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Make 8,192 Hz unsigned 8-bit mono the default advertised by OSS while retaining format negotiation and conversion. Default host emulator and package builds to all available CPU threads.
 - Add ready-to-use 86Box and QEMU previews with configured SLiRP networking, Covox and OPL3, preinstalled players and demos, and VBE boot options.
 - The prepared QEMU and 86Box previews received all three SLiRP gateway replies and produced audio in host captures from all four demos. QEMU booted the 800×600 VESA framebuffer. The 86Box GD5428 preview booted at 640×480, passed its scrolling, clearing, and glyph self-tests, and played the WAV demo with zero underruns.
+- Add an opt-in GD5428 ISA QEMU preview with the same pinned VGA option ROM as 86Box. Text mode stays first in GRUB, followed by 640×480×16 banked VBE. The QEMU guest passed the GD5428 scroll, clear, and glyph acceleration self-tests, logged in, and reached the SLiRP gateway in VBE mode.
+- Every fresh Book386 image includes a fully allocated 64 MiB Fiwix-format swapfile. The guest enables it after the boot-time filesystem checks and disables it before shutdown remounts root read-only.
+- Verified file-backed page-out and page-in under memory pressure in the 16 MiB QEMU guest, followed by a clean shutdown and filesystem check.
+- Allow static guest programs such as `swapctl` to load when their final ELF segment is read-only and has no BSS tail to clear.
+- Consolidate the preview targets into one portable, writable VM disk for QEMU and 86Box. Choose the video card at launch and select its mode in GRUB. The launchers lock the shared disk against concurrent use.
+- Verified that guest files persist when moving the preview folder and switching from QEMU to 86Box and back.
 - Before tagging `r1`, run `make check` and boot the candidate in the standard VGA 86Box setup.
 
 ## Milestone history

@@ -3,6 +3,7 @@
 
 import argparse
 import configparser
+import fcntl
 import os
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ def main():
     parser.add_argument("vm_dir", help="prepared VM folder containing 86box.cfg")
     parser.add_argument("emulator", type=Path)
     parser.add_argument("profile", choices=("book386", "existing"))
+    parser.add_argument("--video", choices=("std", "gd5428"), default="std")
     args = parser.parse_args()
     if not args.vm_dir or not (Path(args.vm_dir) / "86box.cfg").is_file():
         parser.error("run make prepare-image first, or set VM_DIR to a folder with 86box.cfg")
@@ -24,7 +26,16 @@ def main():
     vm_dir = Path(args.vm_dir).resolve()
     emulator = args.emulator.resolve()
     command = [str(emulator), "-P", str(vm_dir), "-C"]
+    disk = vm_dir / "FiwixOS-Book386.raw"
+    disk_guard = None
     try:
+        if disk.is_file():
+            disk_guard = disk.open("rb")
+            try:
+                fcntl.flock(disk_guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                parser.error(f"disk image is in use: {disk}")
+
         if args.profile == "existing":
             launcher = vm_dir / "start-86box.py"
             if launcher.is_file():
@@ -38,6 +49,9 @@ def main():
         for path in (vm_dir / "86box.cfg", profile):
             with path.open(encoding="utf-8-sig") as stream:
                 config.read_file(stream)
+        if args.video == "gd5428":
+            config["Video"]["gfxcard"] = "cl_gd5428_isa"
+            config["Cirrus Logic GD5428 (ISA)"] = {"memory": "2048"}
 
         disks = config["Hard disks"] if config.has_section("Hard disks") else {}
         if not disks.get("hdd_01_fn"):
@@ -58,6 +72,9 @@ def main():
         parser.error(str(error))
     except KeyboardInterrupt:
         return 130
+    finally:
+        if disk_guard is not None:
+            disk_guard.close()
 
 
 if __name__ == "__main__":

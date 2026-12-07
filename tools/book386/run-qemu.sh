@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boot a raw FiwixOS disk for a quick VGA smoke test.
+# Boot a raw FiwixOS disk with standard VGA or the Book386 GD5428.
 set -euo pipefail
 
 if [[ $# != 1 || ! -f $1 || ! -r $1 ]]; then
@@ -31,6 +31,13 @@ case $cpu in
        exit 1 ;;
 esac
 
+case ${BOOK386_QEMU_VIDEO:-std} in
+    std) video=(-vga std) ;;
+    gd5428) video=(-vga none -device isa-cirrus-vga,book386-gd5428=on,vgamem_mb=2) ;;
+    *) printf 'Set QEMU_VIDEO to std or gd5428.\n' >&2
+       exit 1 ;;
+esac
+
 audio=()
 case ${BOOK386_QEMU_OPL3:-0} in
     0) ;;
@@ -48,8 +55,8 @@ case ${BOOK386_QEMU_COVOX:-0} in
        exit 1 ;;
 esac
 
-if [[ ( $cpu == 386sx || ${#audio[@]} -gt 0 ) && $qemu != "$local_qemu" ]]; then
-    printf 'The 386SX, OPL3 and Covox options need the local QEMU build. Run make build-qemu first.\n' >&2
+if [[ ( $cpu == 386sx || ${#audio[@]} -gt 0 || ${BOOK386_QEMU_VIDEO:-std} == gd5428 ) && $qemu != "$local_qemu" ]]; then
+    printf 'The 386SX, OPL3, Covox and GD5428 options need the local QEMU build. Run make build-qemu first.\n' >&2
     exit 1
 fi
 if ((${#audio[@]})); then
@@ -65,8 +72,22 @@ if [[ $cpu == 386sx ]]; then
     bios=(-bios "$BOOK386_QEMU_386_BIOS")
 fi
 
+case ${BOOK386_QEMU_SNAPSHOT:-1} in
+    0) snapshot=() ;;
+    1) snapshot=(-snapshot) ;;
+    *) printf 'Set QEMU_SNAPSHOT to 0 or 1.\n' >&2
+       exit 1 ;;
+esac
+
+# Hold the same flock as the 86Box launcher while QEMU uses the raw image.
+exec 9< "$1"
+if ! flock -n 9; then
+    printf 'Disk image is in use: %s\n' "$1" >&2
+    exit 1
+fi
+
 # QEMU escapes a literal comma in option values by doubling it.
 image=${1//,/,,}
-exec "$qemu" -machine isapc -accel tcg -cpu "$cpu" "${bios[@]}" \
-    -m 16 -vga std "${network[@]}" "${audio[@]}" \
-    -snapshot -drive "file=$image,format=raw,if=ide,index=0" -boot c
+"$qemu" -machine isapc -accel tcg -cpu "$cpu" "${bios[@]}" \
+    -m 16 "${video[@]}" "${network[@]}" "${audio[@]}" \
+    "${snapshot[@]}" -drive "file=$image,format=raw,if=ide,index=0" -boot c
