@@ -6,24 +6,28 @@ import re
 import shutil
 import subprocess
 
-from preview_image import DEVICES, stage_preview
+from preview_image import DEVICES as PREVIEW_DEVICES, stage_preview
 
 
 SWAP_PAGE_SIZE = 4096
 SWAP_PAGES = 16384
 SWAP_MAGIC = b"FIWIX-SWAP-FILE-1\0"
+DEVICES = PREVIEW_DEVICES | {"book386-gfx": (29, 31)}
 
 
-def stage_swap(files, work, rootfs, tools):
-    swapctl = files / "usr/sbin/swapctl"
-    swapctl.parent.mkdir(parents=True)
+def build_guest_program(output, tools, *sources):
+    output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["gcc", "-m32", "-march=i386", "-O2", "-ffreestanding", "-fno-pie",
          "-fno-stack-protector", "-fcf-protection=none", "-nostdlib", "-no-pie",
-         "-static", "-Wl,--build-id=none",
-         tools / "guest/start.S", tools / "guest/swapctl.c", "-o", swapctl],
+         "-static", "-Wl,--build-id=none", "-I", tools.parent.parent / "include",
+         tools / "guest/start.S", *sources, "-o", output],
         check=True,
     )
+
+
+def stage_swap(files, work, rootfs, tools):
+    build_guest_program(files / "usr/sbin/swapctl", tools, tools / "guest/swapctl.c")
 
     with (files / "swapfile").open("wb") as swap:
         # debugfs skips all-zero blocks when copying a file into ext2.
@@ -94,6 +98,26 @@ def install_guest(image, work, tools, offset, size, cache):
     files = work / "guest"
     stage_swap(files, work, rootfs, tools)
     stage_preview(files, work, rootfs, tools, cache)
+    build_guest_program(files / "usr/sbin/book386-desktop", tools,
+                        tools / "guest/desktop-demo.c",
+                        tools / "guest/desktop-files.c",
+                        tools / "guest/desktop-login.c",
+                        tools.parent.parent / "drivers/video/font-lat9-8x16.c")
+    build_guest_program(files / "usr/bin/book386-system-info", tools,
+                        tools / "guest/system-info.c")
+    build_guest_program(files / "usr/bin/book386-files", tools,
+                        tools / "guest/files.c", tools / "guest/files-view.c")
+    seat = files / "usr/sbin/book386-seat"
+    shutil.copyfile(tools / "guest/book386-seat.sh", seat)
+    seat.chmod(0o755)
+    inittab = files / "etc/inittab"
+    subprocess.run(["debugfs", "-R", f"dump /etc/inittab {inittab.relative_to(work)}", rootfs],
+                   cwd=work, check=True)
+    table = inittab.read_text(encoding="ascii")
+    tty1 = "1:2345:respawn:/sbin/mingetty --noclear tty1\n"
+    if table.count(tty1) != 1:
+        raise ValueError("could not locate the tty1 service in /etc/inittab")
+    inittab.write_text(table.replace(tty1, "1:2345:respawn:/usr/sbin/book386-seat\n"), encoding="ascii")
 
     def stat(destination):
         return subprocess.check_output(["debugfs", "-R", f"stat {destination}", rootfs],
@@ -115,7 +139,7 @@ def install_guest(image, work, tools, offset, size, cache):
         commands.append(f"dump {destination} verify-{len(originals)}")
         originals.append(path)
     commands.extend(f"set_inode_field /swapfile {field} {value}"
-                    for field, value in (("mode", "0100600"), ("uid", 0), ("gid", 0)))
+                     for field, value in (("mode", "0100600"), ("uid", 0), ("gid", 0)))
 
     commands.append("cd /dev")
     for name, (major, minor) in DEVICES.items():

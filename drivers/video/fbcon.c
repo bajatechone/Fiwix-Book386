@@ -13,6 +13,7 @@
 #include <fiwix/fbcon.h>
 #include <fiwix/font.h>
 #include <fiwix/console.h>
+#include <fiwix/errno.h>
 #include <fiwix/mm.h>
 #include <fiwix/tty.h>
 #include <fiwix/timer.h>
@@ -31,6 +32,7 @@ unsigned char *font_data;
 unsigned char *cursor_shape;
 static unsigned char screen_is_off = 0;
 static int banked_scroll_in_progress;
+static struct vconsole *desktop_console;
 
 /* RGB colors */
 static int color_table[] = {
@@ -109,6 +111,9 @@ static void set_color(void *addr, int color)
 
 static void clear_pixels(unsigned char *addr, unsigned int offset, unsigned int count)
 {
+	if(desktop_console) {
+		return;
+	}
 	if(video.flags & VPF_BANKED_FB) {
 		cirrusfb_clear(offset, count);
 	} else {
@@ -141,7 +146,7 @@ static void draw_glyph(unsigned char *addr, int x, int y, unsigned char *ch, int
 {
 	int n, b, offset;
 
-	if(screen_is_off || x < 0 || y < 0 || x >= video.columns || y >= video.lines) {
+	if(desktop_console || screen_is_off || x < 0 || y < 0 || x >= video.columns || y >= video.lines) {
 		return;
 	}
 
@@ -358,7 +363,7 @@ void fbcon_blank_screen(struct vconsole *vc)
 {
 	unsigned char *vidmem;
 
-	if(vc->flags & CONSOLE_BLANKED) {
+	if(desktop_console || (vc->flags & CONSOLE_BLANKED)) {
 		return;
 	}
 
@@ -379,7 +384,7 @@ static int fbcon_banked_scroll(struct vconsole *vc, int top, int mode)
 
 	if(!(video.flags & VPF_BANKED_FB) || !(kparms.flags & KPARMS_GD5428_BLT) ||
 	   !(vc->flags & CONSOLE_HAS_FOCUS) || (vc->flags & CONSOLE_BLANKED) ||
-	   screen_is_off || video.buf_top || top >= vc->lines - 1) {
+	   desktop_console || screen_is_off || video.buf_top || top >= vc->lines - 1) {
 		return 0;
 	}
 	row_bytes = video.fb_linesize;
@@ -540,6 +545,9 @@ void fbcon_screen_on(struct vconsole *vc)
 	unsigned int flags;
 	struct callout_req creq;
 
+	if(desktop_console) {
+		return;
+	}
 	if(screen_is_off) {
 		screen_is_off = 0;
 		SAVE_FLAGS(flags); CLI();
@@ -562,6 +570,9 @@ void fbcon_screen_off(unsigned int arg)
 	unsigned int flags;
 
 	vc = (struct vconsole *)arg;
+	if(desktop_console) {
+		return;
+	}
 	screen_is_off = 1;
 	SAVE_FLAGS(flags); CLI();
 	fbcon_blank_screen(vc);
@@ -574,7 +585,7 @@ void fbcon_buf_scroll(struct vconsole *vc, int mode)
 	int y, x, offset;
 	unsigned char *vidmem, *ch;
 
-	if(video.buf_y <= SCREEN_LINES) {
+	if(desktop_console || video.buf_y <= SCREEN_LINES) {
 		return;
 	}
 
@@ -663,6 +674,41 @@ void fbcon_cursor_blink(unsigned int arg)
 	creq.fn = fbcon_cursor_blink;
 	creq.arg = arg;
 	add_callout(&creq, 25);		/* 250ms */
+}
+
+int fbcon_begin_desktop(void)
+{
+	unsigned int flags;
+
+	SAVE_FLAGS(flags); CLI();
+	if(desktop_console) {
+		RESTORE_FLAGS(flags);
+		return -EBUSY;
+	}
+	desktop_console = get_tty(MKDEV(VCONSOLES_MAJOR, current_cons))->driver_data;
+	RESTORE_FLAGS(flags);
+	return 0;
+}
+
+void fbcon_end_desktop(void)
+{
+	struct vconsole *vc;
+	unsigned int flags;
+
+	SAVE_FLAGS(flags); CLI();
+	vc = desktop_console;
+	desktop_console = NULL;
+	screen_is_off = 0;
+	video.buf_top = 0;
+	fbcon_restore_screen(vc);
+	fbcon_show_cursor(vc, ON);
+	RESTORE_FLAGS(flags);
+	fbcon_screen_on(vc);
+}
+
+int fbcon_desktop_active(void)
+{
+	return desktop_console != NULL;
 }
 
 void fbcon_init(void)

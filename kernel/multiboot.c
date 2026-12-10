@@ -36,6 +36,7 @@ static struct kernel_params_value kparamval_table[] = {
 	   { "386sx-40" },
 	   { 0 }
 	},
+	{ "book386_desktop", { 0 }, { 0 } },
 	{ "console=",
 	   { "/dev/tty0", "/dev/tty1", "/dev/tty2", "/dev/tty3", "/dev/tty4",
 	     "/dev/tty5", "/dev/tty6", "/dev/tty7", "/dev/tty8", "/dev/tty9",
@@ -133,6 +134,10 @@ static int check_param(struct kernel_params_value *kpv, const char *value)
 			return 1;
 		}
 		kparms.flags |= KPARMS_BOOK386_386SX40;
+		return 0;
+	}
+	if(!strcmp(kpv->name, "book386_desktop")) {
+		kparms.flags |= KPARMS_BOOK386_DESKTOP;
 		return 0;
 	}
 	if(!strcmp(kpv->name, "console=")) {

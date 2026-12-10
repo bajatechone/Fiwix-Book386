@@ -7,6 +7,8 @@
 
 #define HDIO_GETGEO	0x0301	/* get device geometry */
 
+#define PSAUX_GETID	0x0A01	/* return the PS/2 mouse ID detected at boot */
+
 #define BLKROSET	0x125D	/* set device read-only (0 = read-write) */
 #define BLKROGET	0x125E	/* get read-only status (0 = read_write) */
 #define BLKRRPART	0x125F	/* re-read partition table */

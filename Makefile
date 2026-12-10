@@ -181,6 +181,7 @@ preview-86box preview-86box-vbe: prepare-preview
 
 preview-qemu preview-qemu-gd5428: prepare-preview
 	test -x "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
+		test ! tools/book386/qemu-gd5428.patch -nt "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
 		test -r "$(BOOK386_QEMU_DIR)/install/share/qemu/book386-gd5428-isa.rom" || $(MAKE) build-qemu
 	$(MAKE) run-qemu IMAGE="$(BOOK386_VM_DIR_DEFAULT)/FiwixOS-Book386.raw" QEMU_CPU=386sx \
 		QEMU_VIDEO="$(VIDEO)" QEMU_SNAPSHOT="$(or $(QEMU_SNAPSHOT),0)" QEMU_NET=1 QEMU_OPL3=1 QEMU_COVOX=1

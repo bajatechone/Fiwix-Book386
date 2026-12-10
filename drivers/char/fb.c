@@ -9,12 +9,16 @@
 #include <fiwix/asm.h>
 #include <fiwix/kernel.h>
 #include <fiwix/fb.h>
+#include <fiwix/book386gfx.h>
+#include <fiwix/cirrusfb.h>
+#include <fiwix/console.h>
+#include <fiwix/fbcon.h>
+#include <fiwix/kparms.h>
 #include <fiwix/devices.h>
 #include <fiwix/fs.h>
 #include <fiwix/errno.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
-#include <fiwix/fb.h>
 #include <fiwix/pci.h>
 #include <fiwix/mm.h>
 #include <fiwix/mman.h>
@@ -81,11 +85,23 @@ static struct device fb_device = {
 
 int fb_open(struct inode *i, struct fd *f)
 {
+	if(video.flags & VPF_BANKED_FB) {
+		if(!IS_SUPERUSER) {
+			return -EPERM;
+		}
+		if((f->flags & O_ACCMODE) != O_WRONLY) {
+			return -EINVAL;
+		}
+		return fbcon_begin_desktop();
+	}
 	return 0;
 }
 
 int fb_close(struct inode *i, struct fd *f)
 {
+	if(video.flags & VPF_BANKED_FB) {
+		fbcon_end_desktop();
+	}
 	return 0;
 }
 
@@ -93,6 +109,9 @@ int fb_read(struct inode *i, struct fd *f, char *buffer, __size_t count)
 {
 	unsigned int addr;
 
+	if(video.flags & VPF_BANKED_FB) {
+		return -EINVAL;
+	}
 	if(f->offset >= video.memsize) {
 		return 0;
 	}
@@ -104,10 +123,35 @@ int fb_read(struct inode *i, struct fd *f, char *buffer, __size_t count)
 	return count;
 }
 
+static int fb_write_banked(struct fd *f, const char *buffer, __size_t count)
+{
+	unsigned char pixels[128];
+	unsigned int chunk, written;
+
+	if((f->offset | count) & 1) {
+		return -EINVAL;
+	}
+	if(f->offset >= video.fb_size) {
+		return -ENOSPC;
+	}
+	count = MIN(count, video.fb_size - f->offset);
+	for(written = 0; written < count; written += chunk) {
+		chunk = MIN(sizeof(pixels), count - written);
+		/* Fault in user pages before the banked transfer masks interrupts. */
+		memcpy_b(pixels, buffer + written, chunk);
+		cirrusfb_write(f->offset + written, pixels, chunk);
+	}
+	f->offset += written;
+	return written;
+}
+
 int fb_write(struct inode *i, struct fd *f, const char *buffer, __size_t count)
 {
 	unsigned int addr;
 
+	if(video.flags & VPF_BANKED_FB) {
+		return fb_write_banked(f, buffer, count);
+	}
 	if(f->offset >= video.memsize) {
 		return -ENOSPC;
 	}
@@ -123,6 +167,9 @@ int fb_mmap(struct inode *i, struct vma *vma)
 {
 	unsigned int fbaddr, addr;
 
+	if(video.flags & VPF_BANKED_FB) {
+		return -ENODEV;
+	}
 	fbaddr = (unsigned int)video.address;
 	for (addr = vma->start; addr < vma->end; addr += 4096) {
 		/* map framebuffer physaddr into user space without page allocations */
@@ -139,6 +186,11 @@ int fb_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
 			return video.fb_width;
 		case IO_FB_YRES:
 			return video.fb_height;
+		case BOOK386_GFX_PITCH:
+			if(video.flags & VPF_BANKED_FB) {
+				return video.fb_pitch;
+			}
+			/* fall through */
 		default:
 			return -EINVAL;
 	}
@@ -157,7 +209,11 @@ void fb_init(void)
 		printk("fbcon     0x000a0000        -\tGD5428 banked VBE %x.%x %dx%dx%d\n",
 			video.fb_version >> 8, video.fb_version & 0xff,
 			video.fb_width, video.fb_height, video.fb_bpp);
-		return;
+		if(!(kparms.flags & KPARMS_BOOK386_DESKTOP)) {
+			return;
+		}
+		SET_MINOR(fb_device.minors, BOOK386_GFX_MINOR);
+		goto register_fb;
 	}
 	SET_MINOR(fb_device.minors, FB_MINOR);
 	limit = (unsigned int)video.address + video.memsize - 1;
@@ -186,6 +242,7 @@ void fb_init(void)
 		pci_show_desc(video.pci_dev);
 	}
 #endif /* CONFIG_PCI */
+register_fb:
 	if(register_device(CHR_DEV, &fb_device)) {
 		printk("ERROR: %s(): unable to register fb device.\n", __FUNCTION__);
 		return;

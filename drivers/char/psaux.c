@@ -15,12 +15,15 @@
 #include <fiwix/pic.h>
 #include <fiwix/irq.h>
 #include <fiwix/fcntl.h>
+#include <fiwix/ioctl.h>
 #include <fiwix/sched.h>
 #include <fiwix/sleep.h>
 #include <fiwix/stdio.h>
 #include <fiwix/string.h>
 
 #ifdef CONFIG_PSAUX
+static int psaux_ioctl(struct inode *, struct fd *, int, unsigned int);
+
 static struct fs_operations psaux_driver_ops = {
 	0,
 	0,
@@ -29,7 +32,7 @@ static struct fs_operations psaux_driver_ops = {
 	psaux_close,
 	psaux_read,
 	psaux_write,
-	NULL,			/* ioctl */
+	psaux_ioctl,
 	NULL,			/* llseek */
 	NULL,			/* readdir */
 	NULL,			/* readdir64 */
@@ -84,6 +87,14 @@ extern volatile unsigned char ack;
 static unsigned char status[3] = { 0, 0, 0};
 static unsigned char is_ps2 = 0;
 static char id = -1;
+
+static int psaux_ioctl(struct inode *i, struct fd *f, int cmd, unsigned int arg)
+{
+	if(cmd != PSAUX_GETID) {
+		return -EINVAL;
+	}
+	return id < 0 ? -ENODEV : id;
+}
 
 static int psaux_command_write(const unsigned char byte)
 {

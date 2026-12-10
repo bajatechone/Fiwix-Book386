@@ -17,6 +17,7 @@
 #define KPARMS_BOOK386_386SX40 0x04 /* declared CPU profile, for reporting only */
 #define KPARMS_GD5428_GLYPHS 0x10 /* experimental monochrome glyph BitBLT */
 #define KPARMS_GD5428_BLT 0x08 /* test on-card framebuffer scroll copies */
+#define KPARMS_BOOK386_DESKTOP 0x20 /* enable the experimental display device */
 #define KPARMS_PS2_NORESET	0x02	/* disable PS/2 controller reset */
 
 struct kernel_params {

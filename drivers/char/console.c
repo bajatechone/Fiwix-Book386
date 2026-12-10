@@ -841,7 +841,7 @@ void vconsole_write(struct tty *tty)
 void vconsole_select(int new_cons)
 {
 	new_cons++;
-	if(new_cons > NR_VCONSOLES) {
+	if(new_cons > NR_VCONSOLES || fbcon_desktop_active()) {
 		return;
 	}
 
@@ -862,7 +862,7 @@ void vconsole_select(int new_cons)
 
 void vconsole_select_final(int new_cons)
 {
-	if(current_cons != new_cons) {
+	if(current_cons != new_cons && !fbcon_desktop_active()) {
 		if(vc[new_cons].vt_mode.mode == VT_PROCESS) {
 			if(kill_pid(vc[new_cons].tty->pid, vc[new_cons].vt_mode.acqsig, KERNEL)) {
 				init_vt(&vc[new_cons]);

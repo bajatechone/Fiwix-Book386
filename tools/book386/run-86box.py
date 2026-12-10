@@ -52,6 +52,9 @@ def main():
         if args.video == "gd5428":
             config["Video"]["gfxcard"] = "cl_gd5428_isa"
             config["Cirrus Logic GD5428 (ISA)"] = {"memory": "2048"}
+            if not config.has_section("Input devices"):
+                config.add_section("Input devices")
+            config["Input devices"]["mouse_type"] = "ps2"
 
         disks = config["Hard disks"] if config.has_section("Hard disks") else {}
         if not disks.get("hdd_01_fn"):

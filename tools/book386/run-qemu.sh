@@ -33,7 +33,13 @@ esac
 
 case ${BOOK386_QEMU_VIDEO:-std} in
     std) video=(-vga std) ;;
-    gd5428) video=(-vga none -device isa-cirrus-vga,book386-gd5428=on,vgamem_mb=2) ;;
+    gd5428)
+        video=(-vga none -device isa-cirrus-vga,book386-gd5428=on,vgamem_mb=2)
+        # Use the compositor's keyboard focus directly when running under Wayland.
+        if [[ -n ${WAYLAND_DISPLAY:-} && -z ${SDL_VIDEODRIVER:-} ]]; then
+            export SDL_VIDEODRIVER=wayland,x11
+        fi
+        ;;
     *) printf 'Set QEMU_VIDEO to std or gd5428.\n' >&2
        exit 1 ;;
 esac

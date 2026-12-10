@@ -24,6 +24,9 @@ void fbcon_screen_on(struct vconsole *);
 void fbcon_screen_off(unsigned int);
 void fbcon_buf_scroll(struct vconsole *, int);
 void fbcon_cursor_blink(unsigned int);
+int fbcon_begin_desktop(void);
+void fbcon_end_desktop(void);
+int fbcon_desktop_active(void);
 void fbcon_init(void);
 
 #endif /* _FIWIX_FBCON_H */

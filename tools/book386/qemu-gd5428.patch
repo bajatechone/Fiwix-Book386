@@ -55,6 +55,12 @@
  static void isa_cirrus_vga_class_init(ObjectClass *klass, const void *data)
 --- a/hw/display/cirrus_vga.c
 +++ b/hw/display/cirrus_vga.c
+@@ -781,4 +781,4 @@
+-    if (notify) {
++    if (notify && !s->vga.refresh_all_scanlines) {
+         dpy_gfx_update(s->vga.con, dx, dy,
+                        s->cirrus_blt_width / depth,
+                        s->cirrus_blt_height);
 @@ -797,6 +797,25 @@
  static int cirrus_bitblt_videotovideo_copy(CirrusVGAState * s)
  {
@@ -81,7 +87,7 @@
          return 0;
 
      return cirrus_do_copy(s, s->cirrus_blt_dstaddr - s->vga.params.start_addr,
-@@ -2864,12 +2864,12 @@
+@@ -2864,12 +2883,14 @@
          rop_to_index[CIRRUS_ROP_NOTSRC] = 13;
          rop_to_index[CIRRUS_ROP_NOTSRC_OR_DST] = 14;
          rop_to_index[CIRRUS_ROP_NOTSRC_AND_NOTDST] = 15;
@@ -92,6 +98,8 @@
 -            s->bustype = CIRRUS_BUSTYPE_ISA;
      }
 +    s->device_id = device_id;
++    /* Let the display refresh publish a full frame after bank writes or BLTs. */
++    s->vga.refresh_all_scanlines = device_id == CIRRUS_ID_CLGD5428;
 +    /* The GD5428 encodes the ISA bus differently from the GD543x. */
 +    s->bustype = is_pci ? CIRRUS_BUSTYPE_PCI
 +               : device_id == CIRRUS_ID_CLGD5428 ? 0x38
@@ -99,3 +107,30 @@
 
      /* Register ioport 0x3b0 - 0x3df */
      memory_region_init_io(&s->cirrus_vga_io, owner, &cirrus_vga_io_ops, s,
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -1673,4 +1673,4 @@
+-    if (!full_update) {
++    if (!full_update && !s->refresh_all_scanlines) {
+         snap = memory_region_snapshot_and_clear_dirty(&s->vram, region_start,
+                                                       region_end - region_start,
+                                                       DIRTY_MEMORY_VGA);
+@@ -1689,7 +1689,7 @@
+         }
+         page0 = addr & s->vbe_size_mask;
+         page1 = (addr + bwidth - 1) & s->vbe_size_mask;
+-        if (full_update) {
++        if (full_update || s->refresh_all_scanlines) {
+             update = 1;
+         } else if (page1 < page0) {
+             /* scanline wraps from end of video memory to the start */
+--- a/hw/display/vga_int.h
++++ b/hw/display/vga_int.h
+@@ -127,6 +127,7 @@
+     uint32_t last_depth; /* in bits */
+     bool last_byteswap;
+     bool force_shadow;
++    bool refresh_all_scanlines;
+     uint8_t cursor_start, cursor_end;
+     bool cursor_visible_phase;
+     int64_t cursor_blink_time;
