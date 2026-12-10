@@ -716,9 +716,12 @@ void fbcon_init(void)
 	struct fbcon_font_desc *font_desc;
 	int scroll;
 
-	map_kaddr(kpage_dir, (unsigned int)video.address, (unsigned int)video.address +
-		  ((video.flags & VPF_BANKED_FB) ? CIRRUS_FB_WINDOW : video.memsize),
-		  0, PAGE_PRESENT | PAGE_RW);
+	/* The banked VGA aperture is already in the high kernel direct map.
+	 * Keep its low linear address available to user-mode DOS memory. */
+	if(!(video.flags & VPF_BANKED_FB)) {
+		map_kaddr(kpage_dir, (unsigned int)video.address,
+			  (unsigned int)video.address + video.memsize, 0, PAGE_PRESENT | PAGE_RW);
+	}
 	if(video.flags & VPF_BANKED_FB) {
 		cirrusfb_init();
 		if(kparms.flags & KPARMS_GD5428_BLT) {

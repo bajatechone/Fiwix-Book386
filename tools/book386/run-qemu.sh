@@ -19,7 +19,14 @@ case ${BOOK386_QEMU_NET:-0} in
     0) network=(-nic none) ;;
     1) network=(-netdev user,id=book386net
                 -device ne2k_isa,netdev=book386net,iobase=0x300,irq=9) ;;
-    *) printf 'Set QEMU_NET=1 to attach an ISA NE2000, or omit it to disable networking.\n' >&2
+    rtl8019as)
+        if [[ $qemu != "$local_qemu" ]] || ! "$qemu" -device rtl8019as,help >/dev/null 2>&1; then
+            printf 'The RTL8019AS needs the local QEMU build. Run make build-qemu first.\n' >&2
+            exit 1
+        fi
+        network=(-netdev user,id=book386net -device rtl8019as,netdev=book386net)
+        ;;
+    *) printf 'Set QEMU_NET to rtl8019as, 1 (ISA NE2000), or 0 (disabled).\n' >&2
        exit 1 ;;
 esac
 

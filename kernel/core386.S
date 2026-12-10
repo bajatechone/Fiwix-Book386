@@ -11,6 +11,7 @@
 #include <fiwix/segments.h>
 #include <fiwix/unistd.h>
 #include <fiwix/covox.h>
+#include <fiwix/vm86.h>
 
 #define CR0_MP	~(0x00000002)	/* CR0 bit-01 MP (Monitor Coprocessor) */
 #define CR0_EM	0x00000004	/* CR0 bit-02 EM (Emulation) */
@@ -45,6 +46,42 @@
 	pushl	$exception						;\
 	call	trap_handler						;\
 	addl	$4, %esp
+
+#define VM86_SEGMENTS							\
+	movw	$(KERNEL_DS), %ax					;\
+	movw	%ax, %ds						;\
+	movw	%ax, %es						;\
+	movw	%ax, %fs						;\
+	movw	%ax, %gs						;\
+	cld
+
+#define TEST_DOS_CLIENT							\
+	testl	$VM86_EFLAGS_VM, FLAGS(%esp)				;\
+	jnz	7f							;\
+	testb	$3, CS(%esp)						;\
+	jz	8f							;\
+	cmpl	$0, %ss:vm86_pm_live					;\
+	jz	8f							;\
+7:
+
+#define VM86_EXCEPTION(exception)					\
+	TEST_DOS_CLIENT							;\
+	movl	$exception, %eax					;\
+	jmp	vm86_leave						;\
+8:
+
+#define VM86_IRQ_SEGMENTS						\
+	TEST_DOS_CLIENT							;\
+	VM86_SEGMENTS							;\
+8:
+
+/* Interrupt gates keep IRQ handlers out until a DOS transition has
+ * restored kernel data segments. Ordinary traps keep their original IF. */
+#define RESTORE_TRAP_IF							\
+	testl	$0x200, FLAGS(%esp)					;\
+	jz	6f							;\
+	sti								;\
+6:
 
 #define IRQ(irq)							\
 	pushl	$irq							;\
@@ -94,6 +131,8 @@
 .globl name; name:							;\
 	pushl	$0		/* save simulated error code to stack */;\
 	SAVE_ALL							;\
+	VM86_EXCEPTION(num)						;\
+	RESTORE_TRAP_IF							;\
 	EXCEPTION(num)							;\
 	BOTTOM_HALVES							;\
 	CHECK_IF_NESTED_INTERRUPT					;\
@@ -106,6 +145,8 @@
 .align 4								;\
 .globl name; name:							;\
 	SAVE_ALL							;\
+	VM86_EXCEPTION(num)						;\
+	RESTORE_TRAP_IF							;\
 	EXCEPTION(num)							;\
 	BOTTOM_HALVES							;\
 	CHECK_IF_NESTED_INTERRUPT					;\
@@ -115,7 +156,29 @@
 	iret
 
 BUILD_EXCEPTION_SIMUL_ERR(0, except0)	/* DIVIDE ERROR */
-BUILD_EXCEPTION_SIMUL_ERR(1, except1)	/* DEBUG */
+.align 4
+.globl except1; except1:			/* DEBUG */
+	pushl	$0
+	SAVE_ALL
+	TEST_DOS_CLIENT
+	VM86_SEGMENTS
+	pushl	%esp
+	call	vm86_debug_resume
+	addl	$4, %esp
+	testl	%eax, %eax
+	jnz	.Ldebug_resume
+	movl	$1, %eax
+	jmp	vm86_leave
+8:
+	RESTORE_TRAP_IF
+	EXCEPTION(1)
+	BOTTOM_HALVES
+	CHECK_IF_NESTED_INTERRUPT
+	CHECK_IF_SIGNALS
+	CHECK_IF_NEED_SCHEDULE
+.Ldebug_resume:
+	RESTORE_ALL
+	iret
 BUILD_EXCEPTION_SIMUL_ERR(2, except2)	/* NMI INTERRUPT */
 BUILD_EXCEPTION_SIMUL_ERR(3, except3)	/* BREAKPOINT INT3 */
 BUILD_EXCEPTION_SIMUL_ERR(4, except4)	/* OVERFLOW */
@@ -126,6 +189,8 @@ BUILD_EXCEPTION_SIMUL_ERR(6, except6)	/* INVALID OPCODE */
 .globl except7; except7:	# NO MATH COPROCESSOR
 	pushl	$0		# save simulated error code to stack
 	SAVE_ALL
+	VM86_EXCEPTION(7)
+	RESTORE_TRAP_IF
 #if defined(CONFIG_MATH_EMULATION) && !defined(CONFIG_MATH_NO_DIRECT_NM)
 	# Same two arguments as the trap table handler; simulated err is zero.
 	movl	%esp, %eax
@@ -192,7 +257,9 @@ BUILD_EXCEPTION_SIMUL_ERR(31, except31)	/* INTEL RESERVED */
 .globl name; name:							;\
 	pushl	$0		/* save simulated error code to stack */;\
 	SAVE_ALL							;\
+	VM86_IRQ_SEGMENTS						;\
 	IRQ(num)							;\
+	VM86_EXCEPTION(VM86_HOST_IRQ)					;\
 	BOTTOM_HALVES							;\
 	CHECK_IF_NESTED_INTERRUPT					;\
 	CHECK_IF_SIGNALS						;\
@@ -387,7 +454,9 @@ BUILD_IRQ(15, irq15)
 .globl unknown_irq; unknown_irq:
 	pushl	$0		# save simulated error code to stack
 	SAVE_ALL
+	VM86_IRQ_SEGMENTS
 	call	unknown_irq_handler
+	VM86_EXCEPTION(VM86_HOST_IRQ)
 	RESTORE_ALL
 	iret
 
@@ -445,6 +514,8 @@ BUILD_IRQ(15, irq15)
 .globl syscall; syscall:		# SYSTEM CALL ENTRY
 	pushl	%eax			# save the system call number
 	SAVE_ALL
+	VM86_EXCEPTION(0x80)
+	RESTORE_TRAP_IF
 
 #ifdef CONFIG_SYSCALL_6TH_ARG
 	pushl	%ebp			# + 6th argument
@@ -469,6 +540,37 @@ BUILD_IRQ(15, irq15)
 .globl return_from_syscall; return_from_syscall:
 	RESTORE_ALL
 	iret
+
+/* Suspend at the monitor's kernel stack pointer. VM86 transitions use the
+ * stack below it; returning from the VM86 IRQ/trap resumes this C call. */
+.align 4
+.globl vm86_enter; vm86_enter:
+	pushl	%ebp
+	pushl	%ebx
+	pushl	%esi
+	pushl	%edi
+	movl	20(%esp), %edi
+	pushl	%esp
+	call	vm86_begin
+	movl	%edi, %esp
+	RESTORE_ALL
+	iret
+
+.align 4
+vm86_leave:
+	cli
+	movl	%eax, %edx
+	VM86_SEGMENTS
+	movl	%esp, %eax
+	pushl	%edx
+	pushl	%eax
+	call	vm86_capture
+	movl	%eax, %esp
+	popl	%edi
+	popl	%esi
+	popl	%ebx
+	popl	%ebp
+	ret
 
 .align 4
 .globl do_switch; do_switch:

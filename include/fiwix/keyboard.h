@@ -148,6 +148,8 @@ struct diacritic {
 
 extern __key_t keymap[NR_MODIFIERS * NR_SCODES];
 
+struct tty;
+void keyboard_set_mode(struct tty *, unsigned int);
 void set_leds(unsigned char);
 void irq_keyboard(int, struct sigcontext *);
 void irq_keyboard_bh(struct sigcontext *);

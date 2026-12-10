@@ -12,6 +12,7 @@
 #include <fiwix/stat.h>
 #include <fiwix/errno.h>
 #include <fiwix/string.h>
+#include <fiwix/vm86.h>
 
 #ifdef __DEBUG__
 #include <fiwix/stdio.h>
@@ -362,7 +363,7 @@ void *syscall_table[] = {
 	NULL,	/* sys_mremap */
 	NULL,
 	NULL,				/* 165 */
-	NULL,
+	sys_vm86,
 	NULL,
 	NULL,
 	NULL,

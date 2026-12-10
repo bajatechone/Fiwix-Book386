@@ -47,122 +47,69 @@ int pipefs_close(struct inode *i, struct fd *f)
 
 int pipefs_read(struct inode *i, struct fd *f, char *buffer, __size_t count)
 {
-	__size_t bytes_read;
-	__size_t n, limit;
-	char *data;
+	__size_t n, first, offset;
+	char *data = i->u.pipefs.i_data;
 
-	bytes_read = 0;
-	data = i->u.pipefs.i_data;
-
-	while(count) {
-		if(i->u.pipefs.i_writeoff) {
-			if(i->u.pipefs.i_readoff >= i->u.pipefs.i_writeoff) {
-				limit = PIPE_BUF - i->u.pipefs.i_readoff;
-			} else {
-				limit = i->u.pipefs.i_writeoff - i->u.pipefs.i_readoff;
-			}
-		} else {
-			limit = PIPE_BUF - i->u.pipefs.i_readoff;
-		}
-		n = MIN(limit, count);
-		if(i->i_size && n) {
-			inode_lock(i);
-			memcpy_b(buffer + bytes_read, data + i->u.pipefs.i_readoff, n);
-			bytes_read += n;
-			i->u.pipefs.i_readoff += n;
-			i->i_size -= n;
-			if(i->u.pipefs.i_writeoff >= PIPE_BUF) {
-				i->u.pipefs.i_writeoff = 0;
-			}
-			inode_unlock(i);
-			wakeup(&do_select);
-			wakeup(&pipefs_write);
-			break;
-		} else {
-			if(i->u.pipefs.i_writers) {
-				if(f->flags & O_NONBLOCK) {
-					return -EAGAIN;
-				}
-				if(sleep(&pipefs_read, PROC_INTERRUPTIBLE)) {
-					return -EINTR;
-				}
-			} else {
-				if(i->i_size) {
-					if(i->u.pipefs.i_readoff >= PIPE_BUF) {
-						i->u.pipefs.i_readoff = 0;
-						continue;
-					}
-				}
-				break;
-			}
-		}
+	if(!count) return 0;
+	inode_lock(i);
+	while(!i->i_size) {
+		inode_unlock(i);
+		if(!i->u.pipefs.i_writers) return 0;
+		if(f->flags & O_NONBLOCK) return -EAGAIN;
+		if(sleep(&pipefs_read, PROC_INTERRUPTIBLE)) return -EINTR;
+		inode_lock(i);
 	}
-	if(!i->i_size) {
-		i->u.pipefs.i_readoff = 0;
-		i->u.pipefs.i_writeoff = 0;
-	}
-	return bytes_read;
+	n = MIN(count, i->i_size);
+	offset = i->u.pipefs.i_readoff;
+	first = MIN(n, PIPE_BUF - offset);
+	memcpy_b(buffer, data + offset, first);
+	if(n > first) memcpy_b(buffer + first, data, n - first);
+	i->u.pipefs.i_readoff = (offset + n) % PIPE_BUF;
+	i->i_size -= n;
+	inode_unlock(i);
+	wakeup(&do_select);
+	wakeup(&pipefs_write);
+	return n;
 }
 
 int pipefs_write(struct inode *i, struct fd *f, const char *buffer, __size_t count)
 {
 	__size_t bytes_written;
-	__size_t n;
+	__size_t n, first, offset, available;
 	char *data;
-	int limit;
 
 	bytes_written = 0;
 	data = i->u.pipefs.i_data;
 
 	while(bytes_written < count) {
+		inode_lock(i);
 		/* if there are no readers then send signal and return */
 		if(!i->u.pipefs.i_readers) {
+			inode_unlock(i);
 			send_sig(current, SIGPIPE);
-			return -EPIPE;
+			return bytes_written ? (int)bytes_written : -EPIPE;
 		}
 
-		if(i->u.pipefs.i_readoff) {
-			if(i->u.pipefs.i_writeoff <= i->u.pipefs.i_readoff) {
-				limit = i->u.pipefs.i_readoff;
-			} else {
-				limit = PIPE_BUF;
-			}
-		} else {
-			limit = PIPE_BUF;
-		}
-
-		n = MIN((count - bytes_written), (limit - i->u.pipefs.i_writeoff));
-
-		/*
-		 * POSIX requires that any write operation involving less than
-		 * or equal to PIPE_BUF bytes, must be automatically executed
-		 * and finished without being interleaved with write operations
-		 * of other processes to the same pipe.
-		*/
-		if(n && n <= PIPE_BUF) {
-			inode_lock(i);
-			memcpy_b(data + i->u.pipefs.i_writeoff, buffer + bytes_written, n);
+		available = PIPE_BUF - i->i_size;
+		n = MIN(count - bytes_written, available);
+		/* A write of at most PIPE_BUF must fit in full before it starts. */
+		if(n && (count > PIPE_BUF || n == count)) {
+			offset = i->u.pipefs.i_writeoff;
+			first = MIN(n, PIPE_BUF - offset);
+			memcpy_b(data + offset, buffer + bytes_written, first);
+			if(n > first) memcpy_b(data, buffer + bytes_written + first, n - first);
 			bytes_written += n;
-			i->u.pipefs.i_writeoff += n;
+			i->u.pipefs.i_writeoff = (offset + n) % PIPE_BUF;
 			i->i_size += n;
-			if(i->u.pipefs.i_readoff >= PIPE_BUF) {
-				i->u.pipefs.i_readoff = 0;
-			}
 			inode_unlock(i);
 			wakeup(&do_select);
 			wakeup(&pipefs_read);
 			continue;
 		}
-
-		wakeup(&do_select);
-		wakeup(&pipefs_read);
-		if(!(f->flags & O_NONBLOCK)) {
-			if(sleep(&pipefs_write, PROC_INTERRUPTIBLE)) {
-				return -EINTR;
-			}
-		} else {
-			return -EAGAIN;
-		}
+		inode_unlock(i);
+		if(f->flags & O_NONBLOCK) return bytes_written ? (int)bytes_written : -EAGAIN;
+		if(sleep(&pipefs_write, PROC_INTERRUPTIBLE))
+			return bytes_written ? (int)bytes_written : -EINTR;
 	}
 	return bytes_written;
 }

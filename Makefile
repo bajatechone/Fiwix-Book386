@@ -146,7 +146,7 @@ ifeq ($(CCEXE),tcc)
 	$(LD) -Wl,-Ttext=$(TEXTADDR) $(LDFLAGS) $(OBJS) -o fiwix
 endif
 
-.PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages package-mpg123 check check-isa
+.PHONY: all clean book386-softfloat guest-tests book386-tests host-tests packages package-mpg123 package-dos check check-isa
 .PHONY: install-86box build-86box run-86box install-qemu build-qemu run-qemu
 .PHONY: prepare-image prepare-image-vbe
 .PHONY: prepare-preview prepare-preview-vbe preview-86box preview-86box-vbe preview-qemu
@@ -167,6 +167,9 @@ package-mpg123:
 	env -u CC -u LD -u CFLAGS -u LDFLAGS \
 		bash tools/book386/build-packages.sh build/packages mpg123
 
+package-dos:
+	bash tools/book386/build-packages.sh build/packages dos
+
 prepare-image prepare-image-vbe prepare-preview-vbe prepare-preview-qemu-gd5428: prepare-preview
 
 prepare-preview: export BOOK386_VM_DIR := $(BOOK386_VM_DIR_DEFAULT)
@@ -182,9 +185,13 @@ preview-86box preview-86box-vbe: prepare-preview
 preview-qemu preview-qemu-gd5428: prepare-preview
 	test -x "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
 		test ! tools/book386/qemu-gd5428.patch -nt "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
+		test ! tools/book386/qemu-rtl8019.patch -nt "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
+		test ! tools/book386/qemu-rtl8019.c -nt "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
+		test ! tools/book386/qemu-sdl-keyup.patch -nt "$(BOOK386_QEMU_DIR)/install/bin/qemu-system-i386" && \
 		test -r "$(BOOK386_QEMU_DIR)/install/share/qemu/book386-gd5428-isa.rom" || $(MAKE) build-qemu
 	$(MAKE) run-qemu IMAGE="$(BOOK386_VM_DIR_DEFAULT)/FiwixOS-Book386.raw" QEMU_CPU=386sx \
-		QEMU_VIDEO="$(VIDEO)" QEMU_SNAPSHOT="$(or $(QEMU_SNAPSHOT),0)" QEMU_NET=1 QEMU_OPL3=1 QEMU_COVOX=1
+		QEMU_VIDEO="$(VIDEO)" QEMU_SNAPSHOT="$(or $(QEMU_SNAPSHOT),0)" \
+		QEMU_NET="$(or $(QEMU_NET),rtl8019as)" QEMU_OPL3=1 QEMU_COVOX=1
 
 install-86box:
 	sudo apt-get install git build-essential cmake ninja-build pkg-config python3 \

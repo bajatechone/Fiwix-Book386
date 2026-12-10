@@ -273,37 +273,38 @@ static int pio_read_end(struct ide *ide, struct xfer_data *xd)
 {
 	struct ata_drv *drive;
 	int status;
-    unsigned int window;
+	unsigned int window;
+	const unsigned int data_ready = ATA_STAT_RDY | ATA_STAT_DRQ;
 
 	drive = &ide->drive[GET_DRIVE_NUM(xd->dev)];
 	if(xd->read_pair_left) {
 		return pio_read_pair_end(ide, drive, xd);
 	}
 
+	window = ide->irq_timeout ? 0 : covox_pio_begin_extended();
 	if(ide->irq_timeout) {
 		status = inport_b(ide->base + ATA_STATUS);
-		if((status & (ATA_STAT_RDY | ATA_STAT_DRQ)) != (ATA_STAT_RDY | ATA_STAT_DRQ)) {
-			printk("WARNING: %s(): %s: timeout on hard disk dev %d,%d during read.\n", __FUNCTION__, drive->dev_name, MAJOR(xd->dev), MINOR(xd->dev));
-			return -EIO;
-		}
+	} else {
+		/* ata_wait_nobusy() returns zero on success, not task-file
+		 * status. An interrupt can mean an error rather than data. */
+		status = ata_wait_nobusy(ide);
+		if(!status) status = inport_b(ide->base + ATA_STATUS);
 	}
 
-	window = ide->irq_timeout ? 0 : covox_pio_begin_extended();
-	status = ata_wait_nobusy(ide);
-	if(status & ATA_STAT_ERR) {
-        covox_pio_end(window);
-		printk("WARNING: %s(): %s: error on hard disk dev %d,%d during read.\n", __FUNCTION__, drive->dev_name, MAJOR(xd->dev), MINOR(xd->dev));
+	if((status & (data_ready | ATA_STAT_BSY | ATA_STAT_ERR | ATA_STAT_DWF)) != data_ready) {
+		covox_pio_end(window);
+		printk("WARNING: %s(): %s: %s on hard disk dev %d,%d during read.\n",
+		       __FUNCTION__, drive->dev_name, ide->irq_timeout ? "timeout" : "error",
+		       MAJOR(xd->dev), MINOR(xd->dev));
 		printk("\tstatus=0x%x ", status);
 		ata_error(ide, status);
 		printk("\tblock %d, sector %d.\n", xd->block, xd->offset);
-		inport_b(ide->base + ATA_STATUS);	/* clear any pending interrupt */
 		return -EIO;
 	}
-	{
-        if(!window && !ide->irq_timeout) window = covox_pio_begin();
-        drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer, xd->datalen / drive->xfer.copy_raw_factor);
-        covox_pio_end(window);
-    }
+	if(!window && !ide->irq_timeout) window = covox_pio_begin();
+	drive->xfer.copy_read_fn(ide->base + ATA_DATA, (void *)xd->buffer,
+	                       xd->datalen / drive->xfer.copy_raw_factor);
+	covox_pio_end(window);
 	xd->count += xd->nrsectors;
 	if(xd->count < xd->sectors_to_io) {
 		xd->offset += xd->nrsectors;

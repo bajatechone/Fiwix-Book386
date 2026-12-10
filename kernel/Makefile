@@ -11,7 +11,7 @@
 
 OBJS = boot.o core386.o main.o init.o gdt.o idt.o kexec.o syscalls.o pic.o \
        pit.o irq.o traps.o cpu.o cmos.o timer.o sched.o sleep.o signal.o \
-       process.o multiboot.o compat386.o
+       process.o multiboot.o compat386.o vm86.o
 
 OBJS += runtime386.o
 
@@ -20,10 +20,9 @@ all:	$(OBJS)
 runtime386.o: runtime386.c
 	$(CC) $(CFLAGS) -fno-stack-protector -fcf-protection=none -msoft-float -c -o $@ $<
 
-core386.o: $(FIWIX_INCLUDE)/covox.h
+core386.o: $(FIWIX_INCLUDE)/covox.h $(FIWIX_INCLUDE)/vm86.h
 
 compat386.o: math387.inc
 
 clean:
 	rm -f *.o
-

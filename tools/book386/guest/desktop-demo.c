@@ -3,6 +3,7 @@
 #include <fiwix/fcntl.h>
 #include <fiwix/font.h>
 #include <fiwix/ioctl.h>
+#include <fiwix/kd.h>
 #include <fiwix/signal.h>
 #include <fiwix/termios.h>
 #include <fiwix/time.h>
@@ -10,6 +11,8 @@
 #include "desktop-input.h"
 #include "desktop-login.h"
 #include "desktop-files.h"
+#include "desktop-dos.h"
+#include "dos-display.h"
 
 #define WIDTH 640
 #define HEIGHT 480
@@ -51,8 +54,8 @@
 extern struct fbcon_font_desc font_lat9_8x16;
 static unsigned short pixels[WIDTH];
 
-enum app { APP_TERMINAL, APP_SYSTEM_INFO, APP_FILES, APP_COUNT };
-static const char *const app_names[] = { "Terminal", "System Info", "Files" };
+enum app { APP_TERMINAL, APP_SYSTEM_INFO, APP_FILES, APP_DOS, APP_COUNT };
+static const char *const app_names[] = { "Terminal", "System Info", "Files", "DOS" };
 enum menu_type { APPS_MENU, DESKTOP_MENU, NEW_MENU, ITEM_MENU };
 static enum menu_type menu_type;
 static int menu_x, menu_y;
@@ -64,6 +67,16 @@ static int order[WINDOW_COUNT] = { 0, 1, 2, 3 };
 static const struct desktop_account *session_account;
 static const char *session_env[9] = { "TERM=dumb", "PATH=/bin:/usr/bin", "PS1=book386$ " };
 static int seat_mouse_fd = -1;
+
+static int menu_items(enum menu_type type)
+{
+    return type == APPS_MENU ? APP_COUNT : 3;
+}
+
+static int menu_height(enum menu_type type)
+{
+    return 2 + menu_items(type) * MENU_ITEM_HEIGHT + MENU_HINT_HEIGHT;
+}
 struct frame_bounds {
     int x, y, width, height;
 };
@@ -199,7 +212,8 @@ static void paint_menu(int y, int left, int right)
     static const char *const new_names[] = { "Shortcut", "Text Document", "Folder" };
     static const char *const item_names[] = { "Open", "Open Desktop", "Refresh" };
     int x = menu_x, top = menu_y;
-    if (menu_selection < 0 || y < top || y >= top + MENU_HEIGHT ||
+    int height = menu_height(menu_type);
+    if (menu_selection < 0 || y < top || y >= top + height ||
         right <= x || left >= x + MENU_WIDTH)
         return;
     int full = 1;
@@ -207,7 +221,7 @@ static void paint_menu(int y, int left, int right)
         if (terminals[i].master < 0)
             full = 0;
     }
-    int hint_top = top + 1 + APP_COUNT * MENU_ITEM_HEIGHT;
+    int hint_top = top + 1 + menu_items(menu_type) * MENU_ITEM_HEIGHT;
     fill(x, x + MENU_WIDTH, 0xdefb);
     if (y >= top + 1 && y < hint_top) {
         int item = (y - top - 1) / MENU_ITEM_HEIGHT;
@@ -215,7 +229,7 @@ static void paint_menu(int y, int left, int right)
             desktop_names : menu_type == NEW_MENU ? new_names : item_names;
         fill(x + 1, x + MENU_WIDTH - 1, item == menu_selection ? 0x1326 : PANEL_BG);
         label(y, top + 5 + item * MENU_ITEM_HEIGHT, x + CELL_W, names[item]);
-    } else if (y >= hint_top && y < top + MENU_HEIGHT - 1) {
+    } else if (y >= hint_top && y < top + height - 1) {
         fill(x + 1, x + MENU_WIDTH - 1, TERM_BG);
         label(y, hint_top + 3, x + CELL_W,
               full ? "Close a window first" : "Arrows / Enter / Esc");
@@ -346,20 +360,40 @@ static void paint_cells(const struct terminal *term, int y, int line,
 
 static void paint_frame_line(int y, int left, int right, int focus);
 
+static void paint_graphics(const struct terminal *term, int origin, int line, int left, int right)
+{
+    if (term->app == APP_DOS)
+        dos_render_line(pixels, origin, line, left, right, columns(term) * CELL_W,
+                        rows(term) * cell_height(term));
+    else
+        files_render_line(&term->files, pixels, origin, line, left, right);
+}
+
 static int draw_output(int display, int pitch, struct terminal *term, int focus)
 {
     if (term->hidden)
         return 0;
     int height = cell_height(term);
-    if (term->app == APP_FILES) {
-        if (!term->files.changed)
+    if (term->event_fd >= 0) {
+        int changed = term->app == APP_DOS ? dos_surface_changed() : term->files.changed;
+        if (!changed)
             return 0;
         term->files.changed = 0;
-        int left = term->x + FRAME, right = left + columns(term) * CELL_W;
+        int origin = term->x + FRAME;
+        int left = origin, right = left + columns(term) * CELL_W;
         int top = term->y + TITLE_H, bottom = top + rows(term) * height;
-        for (int y = top; y < bottom; y++) {
+        int first = top;
+        if (changed == DOS_REDRAW_RASTER) {
+            /* A packed VGA update changes only the centered image.
+             * Leave the surrounding DOS window and its margins alone. */
+            left += (right - left - DOS_RASTER_W) / 2;
+            right = left + DOS_RASTER_W;
+            first += (bottom - top - DOS_RASTER_H) / 2;
+            bottom = first + DOS_RASTER_H;
+        }
+        for (int y = first; y < bottom; y++) {
             if (focus >= 0 && term == &terminals[focus])
-                files_render_line(&term->files, pixels, left, y - top, left, right);
+                paint_graphics(term, origin, y - top, left, right);
             else
                 paint_frame_line(y, left, right, focus);
             if (upload(display, pitch, y, left, right) < 0)
@@ -412,6 +446,7 @@ static void paint_frame_line(int y, int left, int right, int focus)
         { 0xffff, 0x8001, 0x9001, 0x8801, 0x9001, 0x81c1, 0x8001, 0xffff },
         { 0x7ffe, 0x4002, 0x42a2, 0x4102, 0x4102, 0x4382, 0x4002, 0x7ffe },
         { 0x3e00, 0x7fff, 0x4001, 0x7ffd, 0x4005, 0x4009, 0x4011, 0x7ffe },
+        { 0x7ffe, 0x4002, 0x5c52, 0x5452, 0x5c42, 0x4002, 0x7ffe, 0x07e0 },
     };
     fill(left, right, y % 16 == 0 ? PANEL_BG : DESKTOP_BG);
     label(y, 9, 12, "BOOK386 // DESKTOP");
@@ -476,11 +511,11 @@ static void paint_frame_line(int y, int left, int right, int focus)
             int line = y - top - TITLE_H;
             int origin = x + FRAME;
             int height = cell_height(term);
-            if (term->app == APP_FILES) {
+            if (term->event_fd >= 0) {
                 int lo = left > origin ? left : origin;
                 int hi = right < window_right - FRAME ? right : window_right - FRAME;
                 if (line < rows(term) * height && lo < hi)
-                    files_render_line(&term->files, pixels, origin, line, lo, hi);
+                    paint_graphics(term, origin, line, lo, hi);
                 continue;
             }
             int first = left > origin ? (left - origin) / CELL_W : 0;
@@ -507,6 +542,7 @@ static int draw_frame(int display, int pitch, int focus)
             terminals[i].dirty_right[y] = 0;
         }
     }
+    dos_surface_changed();
     return 0;
 }
 
@@ -674,7 +710,7 @@ static void run_app(int display, int slave, const struct terminal *term, const c
     sys(SYS_exit, APP_SETUP_FAILED, 0, 0);
 }
 
-static int start_files(int display, struct terminal *term, const char *action, const char *item)
+static int start_graphics(int display, struct terminal *term, const char *action, const char *item)
 {
     int input[2], output[2];
     if (sys(SYS_pipe, (int)input, 0, 0) < 0)
@@ -698,8 +734,13 @@ static int start_files(int display, struct terminal *term, const char *action, c
             sys(SYS_close, input[0], 0, 0);
             sys(SYS_close, output[1], 0, 0);
             if (become_session_user() == 0) {
-                const char *args[] = { "book386-files", "--gui", action ? "--desktop" : 0, action, item, 0 };
-                sys(SYS_execve, (int)"/usr/bin/book386-files", (int)args, (int)session_env);
+                if (term->app == APP_DOS) {
+                    const char *args[] = { "book386-dos", "--gui", "dos.img", 0 };
+                    sys(SYS_execve, (int)"/usr/bin/book386-dos", (int)args, (int)session_env);
+                } else {
+                    const char *args[] = { "book386-files", "--gui", action ? "--desktop" : 0, action, item, 0 };
+                    sys(SYS_execve, (int)"/usr/bin/book386-files", (int)args, (int)session_env);
+                }
             }
         }
         sys(SYS_exit, APP_SETUP_FAILED, 0, 0);
@@ -716,6 +757,8 @@ static int start_files(int display, struct terminal *term, const char *action, c
     term->files.visible = term->files.count[0] = term->files.count[1] = 0;
     term->files.received = term->files.receiving = term->files.changed = 0;
     term->files.program_length = term->files.run_requested = 0;
+    if (term->app == APP_DOS)
+        dos_surface_reset();
     term->size_pending = 1;
     return 0;
 }
@@ -743,10 +786,11 @@ static int start_app(int display, int index, enum app app, const char *desktop_a
 {
     struct terminal *term = &terminals[index];
     term->app = app;
-    term->cols = app == APP_FILES ? FILES_COLS : COLS;
+    int graphics = app == APP_FILES || app == APP_DOS;
+    term->cols = graphics ? FILES_COLS : COLS;
     term->rows = ROWS;
     term->event_fd = -1;
-    int result = app == APP_FILES ? start_files(display, term, desktop_action, item_name) :
+    int result = graphics ? start_graphics(display, term, desktop_action, item_name) :
         start_pty(display, term, item_name);
     if (result < 0)
         return -1;
@@ -797,10 +841,11 @@ static void stop_terminal(struct terminal *term)
 struct keys {
     unsigned char bytes[5];
     int count;
+    unsigned int last_input;
 };
 
 enum action {
-    KEY_ERROR = -1, KEY_INPUT, KEY_NEW, KEY_SWITCH, KEY_EXIT,
+    KEY_ERROR = -1, KEY_INPUT, KEY_NEW, KEY_SWITCH, KEY_EXIT, KEY_CLOSE_DOS,
     KEY_APPS, KEY_UP, KEY_DOWN, KEY_ACCEPT
 };
 
@@ -818,6 +863,98 @@ static int files_event(struct terminal *term, int type, int x, int y, int value)
 {
     struct files_event event = { type, x, y, value };
     return sys(SYS_write, term->event_fd, (int)&event, sizeof(event)) == sizeof(event);
+}
+
+static unsigned int desktop_milliseconds(void)
+{
+    struct timeval clock;
+    if (sys(SYS_gettimeofday, (int)&clock, 0, 0) < 0)
+        return 0;
+    return (unsigned int)clock.tv_sec * 1000 + clock.tv_usec / 1000;
+}
+
+struct dos_keyboard {
+    struct terminal *term, *target;
+    unsigned char down[128], sent[128];
+    int child, extended, skip, pending;
+};
+
+static void dos_keyboard_flush(struct dos_keyboard *keyboard)
+{
+    if (!keyboard->pending || !keyboard->target)
+        return;
+    if (keyboard->target->child != keyboard->child) {
+        keyboard->target = 0;
+        keyboard->pending = 0;
+        return;
+    }
+    for (unsigned int scan = 1; scan < sizeof(keyboard->down); scan++) {
+        if (keyboard->down[scan] == keyboard->sent[scan])
+            continue;
+        if (!files_event(keyboard->target, DOS_KEY_SCAN, 0, 0,
+                         scan | (keyboard->down[scan] ? 0 : 0x80)))
+            return;
+        keyboard->sent[scan] = keyboard->down[scan];
+    }
+    keyboard->pending = 0;
+}
+
+static void dos_keyboard_focus(struct dos_keyboard *keyboard, struct terminal *term)
+{
+    if (keyboard->term == term)
+        return;
+    if (sys(SYS_ioctl, 0, KDSKBMODE, term ? K_RAW : K_XLATE) < 0)
+        return;
+    if (term && (term != keyboard->target || term->child != keyboard->child)) {
+        *keyboard = (struct dos_keyboard){ .term = term, .target = term, .child = term->child };
+        return;
+    }
+    keyboard->term = term;
+    keyboard->extended = keyboard->skip = 0;
+    if (!term) {
+        for (unsigned int scan = 1; scan < sizeof(keyboard->down); scan++)
+            keyboard->down[scan] = 0;
+        keyboard->pending = 1;
+        dos_keyboard_flush(keyboard);
+    }
+}
+
+static enum action dos_keyboard_key(struct dos_keyboard *keyboard, unsigned char byte)
+{
+    if (keyboard->skip) {
+        keyboard->skip--;
+        return KEY_INPUT;
+    }
+    if (byte == 0xe1) { /* Pause's set-1 sequence has no ordinary break code. */
+        keyboard->skip = 5;
+        return KEY_INPUT;
+    }
+    if (byte == 0xe0) {
+        keyboard->extended = 1;
+        return KEY_INPUT;
+    }
+    unsigned int scan = byte & 0x7f;
+    int extended = keyboard->extended;
+    keyboard->extended = 0;
+    if (!scan || (extended && (scan == 0x2a || scan == 0x36 || scan == 0x37)))
+        return KEY_INPUT;
+    /* The DOS monitor exposes an XT keyboard. Both arrow clusters use
+     * the same base scan codes; discard typematic makes of held keys. */
+    int down = !(byte & 0x80);
+    if (!extended && down) {
+        if (scan == 0x3c) return KEY_NEW;
+        if (scan == 0x3d) return KEY_APPS;
+        if (scan == 0x40) return KEY_SWITCH;
+        if (scan == 0x1b && keyboard->down[0x1d]) return KEY_CLOSE_DOS;
+    }
+    if (keyboard->down[scan] != down) {
+        keyboard->down[scan] = down;
+        if (files_event(keyboard->term, DOS_KEY_SCAN, 0, 0, byte))
+            keyboard->sent[scan] = down;
+        else
+            keyboard->pending = 1;
+    }
+    return KEY_INPUT;
 }
 
 static int send_keys(struct terminal *term, struct keys *keys)
@@ -853,8 +990,10 @@ static enum action terminal_key(struct terminal *term, struct keys *keys, unsign
         { "\033[B", KEY_DOWN, 1 },
     };
 
-    if (ch == EXIT_KEY)
-        return KEY_EXIT;
+    if (ch == EXIT_KEY) {
+        keys->count = 0;
+        return term && term->app == APP_DOS && menu_selection < 0 ? KEY_CLOSE_DOS : KEY_EXIT;
+    }
     if (menu_selection >= 0 && (ch == '\r' || ch == '\n')) {
         keys->count = 0;
         return KEY_ACCEPT;
@@ -893,9 +1032,10 @@ static void show_menu(struct desktop_ui *ui, enum menu_type type, int x, int y)
 {
     if (x + MENU_WIDTH > WIDTH)
         x = WIDTH - MENU_WIDTH;
-    if (y + MENU_HEIGHT > FOOTER_TOP)
-        y = FOOTER_TOP - MENU_HEIGHT;
-    if ((menu_selection >= 0 || ui->menu_dirty) && (x != menu_x || y != menu_y))
+    int height = menu_height(type);
+    if (y + height > FOOTER_TOP)
+        y = FOOTER_TOP - height;
+    if ((menu_selection >= 0 || ui->menu_dirty) && (x != menu_x || y != menu_y || type != menu_type))
         ui->repaint = 1;
     menu_type = type;
     menu_x = x;
@@ -942,7 +1082,7 @@ static void window_removed(struct desktop_ui *ui, int index)
 
 static void resize_contents(struct terminal *term)
 {
-    if (term->app == APP_FILES) {
+    if (term->event_fd >= 0) {
         term->size_pending = 1;
         return;
     }
@@ -980,6 +1120,15 @@ static void toggle_maximized(struct desktop_ui *ui, int index)
 static void launch_app(int display, struct desktop_ui *ui, enum app app,
                        const char *desktop_action, const char *item_name)
 {
+    if (app == APP_DOS) {
+        for (int i = 0; i < WINDOW_COUNT; i++) {
+            if (terminals[i].master >= 0 && terminals[i].app == APP_DOS) {
+                select_menu_item(ui, -1);
+                focus_terminal(ui, i);
+                return;
+            }
+        }
+    }
     for (int i = 0; i < WINDOW_COUNT; i++) {
         if (terminals[i].master < 0) {
             if (start_app(display, i, app, desktop_action, item_name) == 0) {
@@ -1014,6 +1163,10 @@ static void activate_menu(int display, struct desktop_ui *ui, int item)
 static void desktop_shortcut(int display, struct desktop_ui *ui, enum action action)
 {
     switch (action) {
+    case KEY_CLOSE_DOS:
+        stop_terminal(&terminals[ui->focus]);
+        window_removed(ui, ui->focus);
+        break;
     case KEY_NEW:
         launch_app(display, ui, APP_TERMINAL, 0, 0);
         break;
@@ -1035,7 +1188,8 @@ static void desktop_shortcut(int display, struct desktop_ui *ui, enum action act
         break;
     case KEY_UP:
     case KEY_DOWN:
-        select_menu_item(ui, (menu_selection + (action == KEY_UP ? APP_COUNT - 1 : 1)) % APP_COUNT);
+        select_menu_item(ui, (menu_selection + (action == KEY_UP ? menu_items(menu_type) - 1 : 1)) %
+                         menu_items(menu_type));
         break;
     case KEY_ACCEPT:
         activate_menu(display, ui, menu_selection);
@@ -1102,8 +1256,10 @@ static struct frame_bounds drag_bounds(const struct desktop_ui *ui, const struct
 
     int dx = mouse.x - ui->grab_x, dy = mouse.y - ui->grab_y;
     int right = bounds.x + bounds.width, bottom = bounds.y + bounds.height;
-    int min_cols = term->app == APP_FILES ? 35 : term->app == APP_SYSTEM_INFO ? 28 : 20;
-    int min_rows = term->app == APP_FILES ? 16 : term->app == APP_SYSTEM_INFO ? 14 : 6;
+    int min_cols = term->app == APP_DOS ? 40 : term->app == APP_FILES ? 35 :
+        term->app == APP_SYSTEM_INFO ? 28 : 20;
+    int min_rows = term->app == APP_DOS ? 17 : term->app == APP_FILES ? 16 :
+        term->app == APP_SYSTEM_INFO ? 14 : 6;
     if (ui->edges & (LEFT_EDGE | RIGHT_EDGE)) {
         int left_edge = ui->edges & LEFT_EDGE;
         int max_width = left_edge ? right : WIDTH - bounds.x;
@@ -1143,9 +1299,9 @@ static void click_pointer(int display, struct desktop_ui *ui, int select_only)
         return;
     }
     if (menu_selection >= 0 && mouse.x >= menu_x && mouse.x < menu_x + MENU_WIDTH &&
-        mouse.y >= menu_y && mouse.y < menu_y + MENU_HEIGHT) {
+        mouse.y >= menu_y && mouse.y < menu_y + menu_height(menu_type)) {
         int item = (mouse.y - menu_y - 1) / MENU_ITEM_HEIGHT;
-        if (!select_only && mouse.y > menu_y && item < APP_COUNT)
+        if (!select_only && mouse.y > menu_y && item < menu_items(menu_type))
             activate_menu(display, ui, item);
         return;
     }
@@ -1205,9 +1361,7 @@ static void click_pointer(int display, struct desktop_ui *ui, int select_only)
         icon_click_time = 0;
         show_menu(ui, clicked < 0 ? DESKTOP_MENU : ITEM_MENU, mouse.x, mouse.y);
     } else if (clicked >= 0) {
-        struct timeval clock;
-        unsigned int time = sys(SYS_gettimeofday, (int)&clock, 0, 0) == 0 ?
-            (unsigned int)clock.tv_sec * 1000 + clock.tv_usec / 1000 : 0;
+        unsigned int time = desktop_milliseconds();
         if (time && selected_icon == clicked && icon_click_time && time - icon_click_time < 500) {
             launch_app(display, ui, APP_FILES, "--item", desktop_items[clicked].name);
             icon_click_time = 0;
@@ -1301,7 +1455,9 @@ static int read_output(struct terminal *term, int ready)
     int status = 0;
 
     if (count > 0) {
-        if (graphics) {
+        if (term->app == APP_DOS) {
+            dos_receive(commands, count);
+        } else if (graphics) {
             files_receive(&term->files, commands, count);
         } else {
             mark_cell(term, term->row, cursor_column(term));
@@ -1324,15 +1480,17 @@ static int read_output(struct terminal *term, int ready)
 
 static int terminal_loop(int display, int pitch)
 {
+    enum { KEY_SEQUENCE_MS = 60 };
     struct desktop_ui ui = { .repaint = 1, .focus = -1, .dragging = -1 };
-    struct keys keys = { { 0 }, 0 };
+    struct keys keys = { 0 };
+    struct dos_keyboard dos_keyboard = { 0 };
     int old_x = mouse.x, old_y = mouse.y;
     struct frame_bounds old_ghost = { .x = -1 };
 
     focus_terminal(&ui, 0);
     for (;;) {
         fd_set ready = { { 0 } };
-        struct timeval timeout = { 0, keys.count ? 60000 : 250000 };
+        struct timeval timeout = { 0, 250000 };
         int nfds = 1;
 
         if (ui.refresh_items) {
@@ -1343,7 +1501,7 @@ static int terminal_loop(int display, int pitch)
         if (ui.repaint && draw_frame(display, pitch, ui.focus) < 0)
             return 1;
         if (!ui.repaint && ui.menu_dirty &&
-            draw_region(display, pitch, ui.focus, menu_x, menu_y, MENU_WIDTH, MENU_HEIGHT) < 0)
+            draw_region(display, pitch, ui.focus, menu_x, menu_y, MENU_WIDTH, menu_height(menu_type)) < 0)
             return 1;
         if (!ui.repaint && (ghost.x != old_ghost.x || ghost.y != old_ghost.y ||
                             ghost.width != old_ghost.width || ghost.height != old_ghost.height)) {
@@ -1379,6 +1537,19 @@ static int terminal_loop(int display, int pitch)
             if (nfds <= term->master)
                 nfds = term->master + 1;
         }
+        struct terminal *focused = focused_terminal(&ui);
+        struct terminal *raw = menu_selection < 0 && focused && focused->app == APP_DOS &&
+            dos_surface_scan_keys() ? focused : 0;
+        dos_keyboard_focus(&dos_keyboard, raw);
+        dos_keyboard_flush(&dos_keyboard);
+        if (dos_keyboard.pending)
+            timeout.tv_usec = 10000;
+        if (dos_keyboard.term)
+            keys.count = 0;
+        if (keys.count) {
+            unsigned int elapsed = desktop_milliseconds() - keys.last_input;
+            timeout.tv_usec = elapsed < KEY_SEQUENCE_MS ? (KEY_SEQUENCE_MS - elapsed) * 1000 : 0;
+        }
         int selected = sys5(SYS_select, nfds, (int)&ready, 0, 0, (int)&timeout);
         if (selected == -EINTR)
             continue;
@@ -1402,12 +1573,14 @@ static int terminal_loop(int display, int pitch)
                 term->files.program_length = 0;
             }
         }
-        if (keys.count && !__FD_ISSET(0, &ready)) {
+        /* Graphics output can keep select ready long after the key deadline. */
+        if (keys.count && !__FD_ISSET(0, &ready) &&
+            desktop_milliseconds() - keys.last_input >= KEY_SEQUENCE_MS) {
             if (menu_selection >= 0) {
                 if (keys.count == 1 && keys.bytes[0] == '\033')
                     select_menu_item(&ui, -1);
                 keys.count = 0;
-            } else if (!selected && send_keys(focused_terminal(&ui), &keys) < 0) {
+            } else if (send_keys(focused_terminal(&ui), &keys) < 0) {
                 return 1;
             }
         }
@@ -1424,11 +1597,20 @@ static int terminal_loop(int display, int pitch)
         if (count <= 0)
             return count < 0;
         for (int i = 0; i < count; i++) {
-            enum action action = terminal_key(focused_terminal(&ui), &keys, input[i]);
+            enum action action;
+            if (dos_keyboard.term) {
+                if (dos_keyboard.term != focused_terminal(&ui) || menu_selection >= 0)
+                    break;
+                action = dos_keyboard_key(&dos_keyboard, input[i]);
+            } else {
+                action = terminal_key(focused_terminal(&ui), &keys, input[i]);
+            }
             if (action == KEY_EXIT || action == KEY_ERROR)
                 return action == KEY_ERROR;
             desktop_shortcut(display, &ui, action);
         }
+        if (keys.count)
+            keys.last_input = desktop_milliseconds();
     }
 }
 
@@ -1478,6 +1660,7 @@ static int desktop(int display, int pointer, const struct desktop_account *accou
         return 1;
     int old_sigpipe = sys(SYS_signal, SIGPIPE, (int)SIG_IGN, 0);
     int result = terminal_loop(display, pitch);
+    sys(SYS_ioctl, 0, KDSKBMODE, K_XLATE);
     for (int i = 0; i < WINDOW_COUNT; i++) {
         if (terminals[i].master >= 0)
             stop_terminal(&terminals[i]);

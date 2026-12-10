@@ -179,15 +179,20 @@ static void del_vma_region(struct vma *vma)
 
 static int can_be_merged(struct vma *a, struct vma *b)
 {
+	/* Independent file mappings may intentionally alias the same offset.
+	 * Coalescing them would turn the second half into a different offset. */
+	if(a->inode || b->inode) {
+		return 0;
+	}
 	if((a->end == b->start) &&
 	   (a->prot == b->prot) &&
 	   (a->flags == b->flags) &&
 	   (a->offset == b->offset) &&
-	   (a->s_type == b->s_type) &&
+	   (a->s_type == b->s_type)
 #ifdef CONFIG_SYSVIPC
-	   (a->s_type != P_SHM) &&
+	   && (a->s_type != P_SHM)
 #endif /* CONFIG_SYSVIPC */
-	   (a->inode == b->inode)) {
+	   ) {
 		return 1;
 	}
 
@@ -197,6 +202,7 @@ static int can_be_merged(struct vma *a, struct vma *b)
 static int free_vma_region(struct vma *vma, unsigned int start, __ssize_t length)
 {
 	struct vma *new;
+	struct inode *removed = NULL;
 
 	if(start + length < vma->end) {
 		if(!(new = (struct vma *)kmalloc(sizeof(struct vma)))) {
@@ -208,6 +214,7 @@ static int free_vma_region(struct vma *vma, unsigned int start, __ssize_t length
 		new->prot = vma->prot;
 		new->flags = vma->flags;
 		new->offset = vma->offset;
+		if(vma->inode) new->offset += new->start - vma->start;
 		new->s_type = vma->s_type;
 		new->inode = vma->inode;
 		new->o_mode = vma->o_mode;
@@ -216,9 +223,7 @@ static int free_vma_region(struct vma *vma, unsigned int start, __ssize_t length
 	}
 
 	if(vma->start == start) {
-		if(vma->inode) {
-			iput(vma->inode);
-		}
+		removed = vma->inode;
 		del_vma_region(vma);
 	} else {
 		vma->end = start;
@@ -226,6 +231,9 @@ static int free_vma_region(struct vma *vma, unsigned int start, __ssize_t length
 
 	if(new) {
 		add_vma_region(new);
+	}
+	if(removed) {
+		iput(removed);
 	}
 
 	return 0;
@@ -235,6 +243,7 @@ static int free_vma_region(struct vma *vma, unsigned int start, __ssize_t length
 void merge_vma_regions(struct vma *a, struct vma *b)
 {
 	struct vma *new;
+	struct inode *removed = NULL;
 
 	if(b->start == a->end) {
 		if(can_be_merged(a, b)) {
@@ -254,6 +263,7 @@ void merge_vma_regions(struct vma *a, struct vma *b)
 		new->prot = a->prot;
 		new->flags = a->flags;
 		new->offset = a->offset;
+		if(a->inode) new->offset += new->start - a->start;
 		new->s_type = a->s_type;
 		new->inode = a->inode;
 		new->o_mode = a->o_mode;
@@ -261,12 +271,16 @@ void merge_vma_regions(struct vma *a, struct vma *b)
 		invalidate_tlb();
 		a->end = b->start;
 		if(a->start == a->end) {
+			removed = a->inode;
 			del_vma_region(a);
 		}
 		if(new->start >= new->end) {
 			kfree((unsigned int)new);
 		} else {
 			insert_vma_region(new);
+		}
+		if(removed) {
+			iput(removed);
 		}
 	}
 }

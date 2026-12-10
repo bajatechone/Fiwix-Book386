@@ -6,7 +6,7 @@ umask 022
 book386=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd -- "$book386/../.." && pwd)
 if [[ $# -lt 1 || $# -gt 2 ]]; then
-    printf 'Usage: %s OUTPUT_DIR [audio|mpg123]\n' "$0" >&2
+    printf 'Usage: %s OUTPUT_DIR [audio|mpg123|dos]\n' "$0" >&2
     exit 1
 fi
 output=$1
@@ -39,6 +39,30 @@ case ${2:-audio} in
         description='Fixed-point MP3 player with OSS output for Fiwix-Book386'
         url=https://www.mpg123.de/
         python3 -B "$book386/build-mpg123.py" "$root/build/mpg123/downloads" "$payload" "$scratch"
+        ;;
+    dos)
+        package=fiwix-book386-dos
+        description='Experimental DOS runtime for the Book386 desktop'
+        url=https://github.com/bajatechone/Fiwix-Book386
+        mkdir -p "$payload/usr/bin"
+        gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+            -fcf-protection=none -nostdlib -no-pie -static -Wl,--build-id=none \
+            -DBOOK386_LIVE_MIDI \
+            -I "$root/include" "$book386/guest/start.S" "$book386/guest/dos-monitor.c" \
+            "$book386/guest/dos-audio.c" "$book386/guest/dos-ems.c" "$book386/guest/dos-vga.c" \
+            "$book386/guest/dos-dpmi.c" \
+            "$book386/audio/src/midiplay.c" \
+            -o "$payload/usr/bin/book386-dos"
+        mkdir -p "$payload/usr/share/book386/dos"
+        for driver in ems xms; do
+            as --32 -o "$scratch/dos-$driver-device.o" "$book386/guest/dos-$driver-device.S"
+            ld -m elf_i386 -Ttext 0 -e 0 --oformat binary \
+                -o "$payload/usr/share/book386/dos/BOOK${driver^^}.SYS" "$scratch/dos-$driver-device.o"
+        done
+        as --32 -o "$scratch/dos-realdoom.o" "$book386/guest/dos-realdoom.S"
+        ld -m elf_i386 -Ttext 0 -e 0 --oformat binary \
+            -o "$payload/usr/share/book386/dos/BOOKDOOM.COM" "$scratch/dos-realdoom.o"
+        install -Dm644 "$root/LICENSE" "$payload/usr/share/licenses/$package/LICENSE"
         ;;
     *) printf 'Unknown package: %s\n' "$2" >&2; exit 1 ;;
 esac

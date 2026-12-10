@@ -16,14 +16,20 @@ typedef unsigned long long u64;
 #define MAXTRACK 128
 #define VOICES 18
 #define MAXUS 3600000000U
+#ifndef BOOK386_LIVE_MIDI
 static u8 data[MAXFILE+1];
 static unsigned length;
+#endif
 #ifndef HOST
 static int fd=-1;
 #endif
 static int check,failed;
-static u32 writes,events,notes,steals,peak,late,maxlate,duration;
+static u32 writes,notes,steals,peak;
+#ifndef BOOK386_LIVE_MIDI
+static u32 events,late,maxlate,duration;
+#endif
 static unsigned char cmds[192];static unsigned nc;
+#ifndef BOOK386_LIVE_MIDI
 #ifndef HOST
 static int slen(const char*s){int n=0;while(s[n])n++;return n;}
 #endif
@@ -92,6 +98,7 @@ static int header(void){const u8*p=data,*end=data+length;u32 n;unsigned i;
   if(tag(p,"MTrk")){Track*t=&tr[i++];t->p=p+8;t->end=t->p+n;t->tick=0;t->run=0;t->done=0;if(!next(t))return 0;}p+=8+n;}
  return p==end;
 }
+#endif
 static int validreg(unsigned r,unsigned v){unsigned l=r&255;
  if(r>511||v>255)return 0;
  if(r==0x104)return v<=63;
@@ -234,10 +241,40 @@ static void ctl(unsigned c,unsigned a,unsigned b){Chan*q=&ch[c];unsigned i,actio
  case 6:if(!voice[i].held)off(i,0);else{level(i);pan(i);frequency(i,1);}break;
  case 7:frequency(i,1);break;}}
 }
-static void midi(Track*t){unsigned c=t->status&15,m=t->status&0xf0,i,a=t->a,b=t->b;
+static void channel_event(unsigned status,unsigned a,unsigned b){unsigned c=status&15,m=status&0xf0,i;
  switch(m){case 0x80:release(c,a);break;case 0x90:if(b)on(c,a,b);else release(c,a);break;
  case 0xb0:ctl(c,a,b);break;case 0xc0:ch[c].prog=a;break;case 0xe0:ch[c].bend=a|(b<<7);for(i=0;i<VOICES;i++)if(voice[i].live&&voice[i].ch==c)frequency(i,1);break;}
 }
+static void init_channels(void){unsigned i;
+ for(i=0;i<16;i++){ch[i].prog=0;ch[i].vol=100;ch[i].expr=127;ch[i].pan=64;ch[i].bend=8192;ch[i].sustain=0;ch[i].rpnm=ch[i].rpnl=127;ch[i].range=2;ch[i].cents=0;}
+}
+
+#ifdef BOOK386_LIVE_MIDI
+#include "../../guest/dos-midi.h"
+
+void dos_midi_begin(int output)
+{
+	fd = output;
+	failed = 0;
+	nc = serial = pairmask = 0;
+	four_limit = 0;
+	for(unsigned i = 0; i < VOICES; i++) {
+		voice[i].live = voice[i].held = voice[i].four = voice[i].tail = 0;
+	}
+	init_channels();
+	sys(54, fd, 0x4f01, 0);
+	reg(0x104, 0);
+	reg(0xbd, 0);
+	flush();
+}
+
+void dos_midi_event(unsigned status, unsigned first, unsigned second)
+{
+	if(fd < 0) return;
+	channel_event(status, first, second);
+	flush();
+}
+#else
 static u32 start;
 static u32 ticks(void){
 #ifdef HOST
@@ -265,12 +302,12 @@ static int scale(u32 d,u32 tempo,u32*rem,u32*out){u64 a=(u64)d*tempo+*rem;u32 lo
  *out=q;*rem=r;return 1;
 }
 static int run(void){unsigned i,k;u32 tick=0,tempo=500000,rem=0,us=0,dt;
- for(i=0;i<16;i++){ch[i].prog=0;ch[i].vol=100;ch[i].expr=127;ch[i].pan=64;ch[i].bend=8192;ch[i].sustain=0;ch[i].rpnm=ch[i].rpnl=127;ch[i].range=2;ch[i].cents=0;}
+ init_channels();
  pairmask=0;reg(0x104,0);reg(0xbd,0);flush();start=ticks();
  while(!failed){k=nt;for(i=0;i<nt;i++)if(!tr[i].done&&(k==nt||tr[i].tick<tr[k].tick))k=i;if(k==nt)break;
   if(tr[k].tick!=tick){flush();if(!scale(tr[k].tick-tick,tempo,&rem,&dt)||dt>MAXUS-us)return 0;us+=dt;tick=tr[k].tick;wait_until(us);}
   if(failed)break;
-  events++;if(tr[k].kind==1)midi(&tr[k]);else if(tr[k].kind==2)tempo=tr[k].tempo;else if(tr[k].kind==3){tr[k].done=1;continue;}
+  events++;if(tr[k].kind==1)channel_event(tr[k].status,tr[k].a,tr[k].b);else if(tr[k].kind==2)tempo=tr[k].tempo;else if(tr[k].kind==3){tr[k].done=1;continue;}
   if(!next(&tr[k]))return 0;
  }
  flush();duration=us;for(i=0;i<VOICES;i++)off(i,1);pairmask=0;reg(0x104,0);flush();return !failed;
@@ -307,4 +344,5 @@ static int mainplay(int argc,char**argv){const char*path;int ok,i;
 int main(int argc,char**argv){return mainplay(argc,argv);}
 #else
 void entry(unsigned int*sp){sys(1,mainplay(sp[0],(char**)(sp+1)),0,0);for(;;){}}
+#endif
 #endif

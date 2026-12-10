@@ -15,6 +15,7 @@
 #define USER_CS		0x18	/* user code segment */
 #define USER_DS		0x20	/* user data segment */
 #define TSS		0x28	/* TSS segment */
+#define DOS_LDT		0x30	/* temporary DOS client LDT */
 
 #define USER_PL		0x03	/* User Privilege Level 3 */
 
@@ -28,7 +29,7 @@
 
 #include <fiwix/types.h>
 
-#define NR_GDT_ENTRIES	6	/* entries in GDT descriptor */
+#define NR_GDT_ENTRIES	7	/* entries in GDT descriptor */
 #define NR_IDT_ENTRIES	256	/* entries in IDT descriptor */
 
 /* low flags of Segment Descriptors */
@@ -75,6 +76,7 @@ struct gate_desc {
 } __attribute__((packed));
 
 void gdt_init(void);
+void dos_set_ldt(struct seg_desc *, unsigned int);
 void idt_init(void);
 
 #endif /* ! ASM_FILE */

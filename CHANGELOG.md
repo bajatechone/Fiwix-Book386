@@ -10,6 +10,12 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Add an optional boot disk build from the official FiwixOS image, with both the Book386 and upstream kernels available in GRUB.
 - Add an optional GD5428 image build that compiles and installs patched GRUB and puts the banked VBE console second in the boot menu.
 - Add opt-in QEMU user-mode networking and a kernel probe for its ISA NE2000 at `0x300`. Keep the RTL8019AS as the first choice for physical hardware and 86Box.
+- Add the RTL8019AS ISA Plug and Play card to the local QEMU build and use it by default in QEMU previews. The stock QEMU ISA NE2000 remains selectable.
+- Add a Fiwix VM86 monitor interface, a desktop DOS window, and an optional DOS monitor package. QEMU passed FreeDOS, packed VGA, 8-bit Sound Blaster DMA, OPL3, MPU-401 MIDI, EMS, and DPMI smoke tests. RealDOOM and FastDoom completed a 220-tic timedemo excerpt and produced separate music and PCM captures during gameplay. Full game and DOSEMU compatibility remain open.
+- Fix nested IRQ entry before a DOS trap has restored kernel data segments. FreeDOS reached its prompt in the DOS window on the pinned 40 MHz 386SX 86Box profile after the fix.
+- Batch protected DOS single-step traps in the kernel until the monitor needs to handle a flags instruction. In the QEMU FastDoom movement test with sound effects and music, this eliminated the sampled frame gaps longer than half a second.
+- Check ATA status before accepting PIO read data. The DOS monitor retries a backing-image I/O error once. QEMU fault injection verified recovery from one failed read and an error return for a persistent failure.
+- Preserve DOS key releases across BIOS polls and focus changes, and clear translated keyboard state when leaving raw input. The local SDL frontend releases held keys when its host window loses focus. The desktop repaints only the 320×200 DOS image on an ordinary graphics update.
 - Fix a boot stall if an IDE reset, identify command, or transfer-mode setup completes just before the probe waits for its interrupt.
 - Retested the prepared FiwixOS 3.6 image in QEMU 10.2.1 and 86Box 7.0 build 11138 (ICOP-6021). Both reached login and received 3 of 3 replies from the SLiRP gateway, using the ISA NE2000 and RTL8019AS respectively.
 - Add a local QEMU source build with an optional ISA OPL3 device for FM/MIDI playback.

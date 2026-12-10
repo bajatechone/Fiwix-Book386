@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and install QEMU with the Book386 CPU, audio and graphics options."""
+"""Build and install QEMU with the Book386 CPU, audio, graphics and network options."""
 
 import argparse
 import fcntl
@@ -67,6 +67,10 @@ def build(workspace):
 
     apply_source_patch(source, "qemu-386sx.patch")
     apply_source_patch(source, "qemu-gd5428.patch")
+    apply_source_patch(source, "qemu-sdl-keyup.patch")
+    copy_if_changed(Path(__file__).with_name("qemu-rtl8019.c"),
+                    source / "hw/net/book386-rtl8019.c")
+    apply_source_patch(source, "qemu-rtl8019.patch")
     audio = source / "hw/audio"
     nuked = audio / "book386-nuked"
     nuked.mkdir(exist_ok=True)

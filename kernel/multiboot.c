@@ -533,7 +533,7 @@ void multiboot(unsigned int magic, unsigned int info)
 		   (vbem->bits_per_pixel == 15 || vbem->bits_per_pixel == 16 ||
 		    vbem->bits_per_pixel == 24 || vbem->bits_per_pixel == 32)) {
 			video.flags = VPF_VESAFB | (banked ? VPF_BANKED_FB : 0);
-			video.address = (unsigned int *)(banked ? 0x000a0000 : vbem->phys_base);
+			video.address = (unsigned int *)(banked ? P2V(0x000a0000) : vbem->phys_base);
 			video.port = 0;
 			video.memsize = memsize;
 			memcpy_b(video.signature, vbec->signature, sizeof(vbec->signature));

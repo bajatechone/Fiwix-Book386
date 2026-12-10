@@ -9,6 +9,7 @@
 - Both preview launchers use the shared disk. Keep text mode first in GRUB and select the emulated video card at launch with `VIDEO=gd5428` for the banked VBE console. Keep `PROFILE=existing` usable with older 86Box folders.
 - `make build-qemu` is the project-local source build and does not invoke APT. `QEMU_CPU=386sx` enables no-coprocessor instruction checks. `QEMU_OPL3=1` enables MIDI and `QEMU_COVOX=1` enables Covox and OSS PCM. Use 86Box for Book386 hardware and audio timing validation.
 - See `README.md` for the build, emulator, and package-install commands. Keep the current project status in `CHANGELOG.md` and detailed validation in the linked reports. `r1` is planned; package installation still needs verification in 86Box.
+- To resume the graphical desktop work, read [the desktop handoff](docs/desktop-handoff.md). It records the latest tested preview, implementation, and remaining gaps.
 
 ## Backlog
 

@@ -50,6 +50,12 @@ make -j"$(nproc)" preview-86box
 
 Log in as **`root` / `root`** and run `book386-demo` for WAV, OSS PCM, MIDI, MP3, or a network check. The first launch downloads a verified FiwixOS 3.6 base and creates a 1 GiB disk with networking, players, demo files, and a 64 MiB swapfile that starts automatically.
 
+Both previews present a Realtek RTL8019AS ISA Plug and Play Ethernet card
+as `eth0` in FiwixOS. Run `book386-demo net` in the guest to ping the
+user-mode network gateway (`10.0.2.2`). In QEMU, pass `QEMU_NET=0` to
+disconnect networking or `QEMU_NET=1` to use the older ISA NE2000 model.
+See the [standalone emulator options](docs/book386-development.md#standalone-emulator-commands).
+
 ### Choose a video mode
 
 Text mode is first in GRUB. The other Book386 entries use the same disk:
@@ -120,6 +126,13 @@ Search shows up to 128 matches; folders above 512 entries use disk order.
 Plain ASCII files open in a short preview. Files can run a native
 executable after confirmation; Windows executables and drive mappings
 are outside the Fiwix file manager.
+
+**DOS** opens the experimental DOS monitor in its own window. Put
+a bootable 1.44 MiB DOS floppy image at `~/dos.img`. You can also attach
+a raw DOS hard disk image at `~/dos-hard.img`. Writes are kept in memory
+for the session. Close the window or press **Ctrl+]** while it has focus
+to exit. See [DOS monitor
+setup and compatibility](docs/book386-development.md#experimental-dos-monitor).
 
 Click a title bar or press **F6** to switch keyboard focus; the focused
 title bar is brighter green. Click inside the emulator window to capture

@@ -30,6 +30,17 @@ static void gdt_set_entry(int num, unsigned int base_addr, unsigned int limit, c
 	gdt[num].sd_hibase = (base_addr >> 24) & 0xFF;
 }
 
+void dos_set_ldt(struct seg_desc *table, unsigned int bytes)
+{
+	unsigned short selector = 0;
+
+	if(table) {
+		gdt_set_entry(DOS_LDT, (unsigned int)table, bytes - 1, SD_PRESENT | 2, 0);
+		selector = DOS_LDT;
+	}
+	__asm__ volatile("lldt %0" : : "r"(selector) : "memory");
+}
+
 void gdt_init(void)
 {
 	unsigned char loflags;

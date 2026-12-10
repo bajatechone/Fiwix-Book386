@@ -88,8 +88,7 @@ int vt_ioctl(struct tty *tty, int cmd, unsigned int arg)
 			if(arg != K_RAW && arg != K_XLATE && arg != K_MEDIUMRAW) {
 				arg = K_XLATE;
 			}
-			tty->kbd.mode = arg;
-			charq_flush(&tty->read_q);
+			keyboard_set_mode(tty, arg);
 			break;
 
 		case KDSKBENT:

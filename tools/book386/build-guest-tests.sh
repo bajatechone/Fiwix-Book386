@@ -15,11 +15,17 @@ mkdir -p -- "$output"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
-for name in iopermtest kernelbench mempressure swapctl swappressure opltest; do
+for name in iopermtest kernelbench mempressure swapctl swappressure opltest vm86test; do
     gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
+        -I "$book386/../../include" \
         -nostdlib -no-pie -static -Wl,--build-id=none \
         "$book386/guest/start.S" "$book386/guest/$name.c" -o "$output/$name"
 done
+
+mkdir -p -- "$1/dos"
+as --32 -o "$scratch/dpmi-probe.o" "$book386/guest/dos-dpmi-probe.S"
+ld -m elf_i386 -Ttext 0 -e 0 --oformat binary \
+    -o "$1/dos/DPMICHK.COM" "$scratch/dpmi-probe.o"
 
 gcc -m32 -march=i386 -O2 -ffreestanding -fno-pie -fno-stack-protector \
     -fno-builtin -nostdlib -no-pie -static -Wl,--build-id=none -DCOVOX_TEST \

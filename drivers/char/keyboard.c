@@ -8,6 +8,7 @@
 #include <fiwix/asm.h>
 #include <fiwix/kernel.h>
 #include <fiwix/limits.h>
+#include <fiwix/fs.h>
 #include <fiwix/ps2.h>
 #include <fiwix/keyboard.h>
 #include <fiwix/reboot.h>
@@ -246,6 +247,25 @@ static void putc(struct tty *tty, unsigned char ch)
 			}
 		}
 	}
+}
+
+void keyboard_set_mode(struct tty *tty, unsigned int mode)
+{
+	unsigned int flags;
+
+	SAVE_FLAGS(flags); CLI();
+	if(tty->kbd.mode != mode) {
+		tty->kbd.mode = mode;
+		charq_flush(&tty->read_q);
+		charq_flush(&tty->cooked_q);
+		tty->canon_data = 0;
+		if(MINOR(tty->dev) == current_cons) {
+			/* A modifier may have gone down in one mode and up in
+			 * the other. The next input owner starts unmodified. */
+			extkey = ctrl = alt = altgr = shift = altsysrq = leds = 0;
+		}
+	}
+	RESTORE_FLAGS(flags);
 }
 
 static void puts(struct tty *tty, char *seq)
@@ -621,6 +641,7 @@ void irq_keyboard_bh(struct sigcontext *sc)
 			}
 			if(tty->kbd.mode == K_RAW || tty->kbd.mode == K_MEDIUMRAW) {
 				wakeup(&tty->read_q);
+				wakeup(&do_select);
 				continue;
 			}
 			if(!can_lock_area(AREA_TTY_READ)) {

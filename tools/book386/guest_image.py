@@ -15,13 +15,13 @@ SWAP_MAGIC = b"FIWIX-SWAP-FILE-1\0"
 DEVICES = PREVIEW_DEVICES | {"book386-gfx": (29, 31)}
 
 
-def build_guest_program(output, tools, *sources):
+def build_guest_program(output, tools, *sources, flags=()):
     output.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ["gcc", "-m32", "-march=i386", "-O2", "-ffreestanding", "-fno-pie",
          "-fno-stack-protector", "-fcf-protection=none", "-nostdlib", "-no-pie",
          "-static", "-Wl,--build-id=none", "-I", tools.parent.parent / "include",
-         tools / "guest/start.S", *sources, "-o", output],
+         *flags, tools / "guest/start.S", *sources, "-o", output],
         check=True,
     )
 
@@ -101,12 +101,18 @@ def install_guest(image, work, tools, offset, size, cache):
     build_guest_program(files / "usr/sbin/book386-desktop", tools,
                         tools / "guest/desktop-demo.c",
                         tools / "guest/desktop-files.c",
+                        tools / "guest/desktop-dos.c",
                         tools / "guest/desktop-login.c",
                         tools.parent.parent / "drivers/video/font-lat9-8x16.c")
     build_guest_program(files / "usr/bin/book386-system-info", tools,
                         tools / "guest/system-info.c")
     build_guest_program(files / "usr/bin/book386-files", tools,
                         tools / "guest/files.c", tools / "guest/files-view.c")
+    build_guest_program(files / "usr/bin/book386-dos", tools,
+                        tools / "guest/dos-monitor.c", tools / "guest/dos-audio.c",
+                        tools / "guest/dos-ems.c", tools / "guest/dos-vga.c",
+                        tools / "guest/dos-dpmi.c",
+                        tools / "audio/src/midiplay.c", flags=("-DBOOK386_LIVE_MIDI",))
     seat = files / "usr/sbin/book386-seat"
     shutil.copyfile(tools / "guest/book386-seat.sh", seat)
     seat.chmod(0o755)

@@ -177,6 +177,7 @@
 /* #define SYS_sched_rr_get_interval */
 #define SYS_nanosleep		162
 /* #define SYS_mremap */
+#define SYS_vm86		166	/* Book386 VM86_RUN monitor command */
 
 /* extra system calls from Linux 2.2 */
 /* #define SYS_setresuid */

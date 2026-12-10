@@ -18,6 +18,7 @@
 #include <fiwix/mm.h>
 #include <fiwix/errno.h>
 #include <fiwix/io-perm.h>
+#include <fiwix/vm86.h>
 
 extern struct seg_desc gdt[NR_GDT_ENTRIES];
 int need_resched = 0;
@@ -59,6 +60,16 @@ void perf_sync_ioperm(void)
     SAVE_FLAGS(flags); CLI();
     perf_io_load(&perf_hw_tss, current->io_perm, &perf_hw_deny_all);
     RESTORE_FLAGS(flags);
+}
+
+/* VM86 must trap even ports the protected-mode monitor has permission for.
+ * Both callers run with interrupts disabled and return before scheduling. */
+void vm86_set_stack(unsigned int sp, int guest)
+{
+    static unsigned char *const deny[IO_MAP_PAGES];
+
+    perf_hw_tss.state.esp0 = sp;
+    perf_io_load(&perf_hw_tss, guest ? deny : current->io_perm, &perf_hw_deny_all);
 }
 
 /* Round Robin algorithm */
