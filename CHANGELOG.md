@@ -16,6 +16,7 @@ Whole-project revisions, newest first. Detailed benchmark data belongs in the li
 - Batch protected DOS single-step traps in the kernel until the monitor needs to handle a flags instruction. In the QEMU FastDoom movement test with sound effects and music, this eliminated the sampled frame gaps longer than half a second.
 - Check ATA status before accepting PIO read data. The DOS monitor retries a backing-image I/O error once. QEMU fault injection verified recovery from one failed read and an error return for a persistent failure.
 - Preserve DOS key releases across BIOS polls and focus changes, and clear translated keyboard state when leaving raw input. The local SDL frontend releases held keys when its host window loses focus. The desktop repaints only the 320×200 DOS image on an ordinary graphics update.
+- Keep `/dev/tty1` open across desktop startup so Fiwix preserves the console's raw terminal settings. In QEMU SDL, exiting FastDoom and clicking the existing Terminal now leaves shell input and F3 Apps responsive without waiting for Enter.
 - Fix a boot stall if an IDE reset, identify command, or transfer-mode setup completes just before the probe waits for its interrupt.
 - Retested the prepared FiwixOS 3.6 image in QEMU 10.2.1 and 86Box 7.0 build 11138 (ICOP-6021). Both reached login and received 3 of 3 replies from the SLiRP gateway, using the ISA NE2000 and RTL8019AS respectively.
 - Add a local QEMU source build with an optional ISA OPL3 device for FM/MIDI playback.

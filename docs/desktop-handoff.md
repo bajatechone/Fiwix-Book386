@@ -4,7 +4,7 @@
 
 - Work on branch `book386`. Commit `93ede4b` is the earlier desktop and
   graphical File Manager checkpoint. The DOS checkpoint includes this handoff.
-- Latest local gameplay disk: `build/images/dos-performance/focus-raster.raw`.
+- Latest local gameplay disk: `build/images/dos-performance/postquit-desktop.raw`.
   See [DOS launch and validation](#dos-launch-and-validation) below. The older
   `build/images/native-filemanager-preview/FiwixOS-Book386.raw` disk is useful
   for reproducing the File Manager tests independently.
@@ -99,7 +99,7 @@ and use [the DOS setup instructions](book386-development.md#experimental-dos-mon
 The DOS package is built into `build/packages/`; FreeDOS and game media
 are supplied separately.
 
-The host-local `build/images/dos-performance/focus-raster.raw` disk has
+The host-local `build/images/dos-performance/postquit-desktop.raw` disk has
 the latest tested FastDoom configuration. It selects the GD5428 desktop
 in GRUB. Sign in to the disposable guest as `root` / `root` and open **DOS**
 to start E1M1 with sound effects and MIDI. Use the arrow keys, **F** to
@@ -111,15 +111,14 @@ to validate audio timing.
 
 ```bash
 qemu=build/emulators/qemu/install
-disk=build/images/dos-performance/focus-raster.raw
+disk=build/images/dos-performance/postquit-desktop.raw
 SDL_VIDEODRIVER=x11 "$qemu/bin/qemu-system-i386" -L "$qemu/share/qemu" \
   -machine isapc -accel tcg -cpu 486,fpu=off,vme=off,pse=off -m 16 \
   -vga none -device isa-cirrus-vga,book386-gd5428=on,vgamem_mb=2 \
   -netdev user,id=booknet -device rtl8019as,netdev=booknet \
   -display sdl -snapshot -drive "file=$disk,format=raw,if=ide,index=0" -boot c \
   -audiodev sdl,id=bookaudio -parallel none \
-  -device book386-opl3,audiodev=bookaudio -device book386-covox,audiodev=bookaudio \
-  -serial file:build/images/dos-performance/focus-raster-serial.log
+  -device book386-opl3,audiodev=bookaudio -device book386-covox,audiodev=bookaudio
 ```
 
 Run `make build-qemu` to build the launcher binary. On the original host
@@ -134,12 +133,21 @@ any changes to the base disk.
   was the initial tuned preview with music disabled. These are under
   `build/images/`, as is `dos-realdoom.quI0fl/FiwixOS-Book386.raw`, the last
   tested RealDOOM gameplay disk.
-- Latest QEMU checks passed: repeated Right releases, host window focus
+- The QEMU SDL quit test clicked the existing Terminal after FastDoom
+  returned to `C:\>`, ran a shell command, opened and dismissed F3 Apps,
+  and ran another command. The old launcher closed `/dev/tty1` between
+  `stty raw` and desktop startup, causing Fiwix to reset to line-buffered
+  input. The updated launcher holds the console open through restoration
+  of its original settings. DOS window close, native Files, logout,
+  greeter-to-text fallback, and the standard VGA login were also checked.
+- Earlier QEMU checks passed: repeated Right releases, host window focus
   loss, terminal input after a DOS focus switch and normal game quit,
   one-shot disk error recovery with a direct DOS BIOS read, and sustained
   gameplay with Sound Blaster and MIDI. The E1M1 slime and exit-imp tests
   did not reproduce the reported long fight slowdown. Local audio captures
   are under `build/images/dos-performance/audio/`.
 - The pinned 40 MHz 386SX 86Box profile reached the FreeDOS prompt and ran
-  `VER`. FastDoom gameplay and audio there remain unverified. Upstream
-  DOSEMU/DOSEMU2 remains unported, and physical Book386 validation is pending.
+  `VER`. A FastDoom retest with the desktop keyboard fix reached renderer
+  initialization but did not draw a gameplay frame within five minutes.
+  FastDoom audio there remains unverified. Upstream DOSEMU/DOSEMU2 remains
+  unported, and physical Book386 validation is pending.

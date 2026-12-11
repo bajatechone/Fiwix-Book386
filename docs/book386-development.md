@@ -88,7 +88,10 @@ descriptors, linear memory allocation, and simulated real-mode interrupts.
 Protected-mode guests share the monitor's userspace address space. Upstream
 DOSEMU/DOSEMU2 is not supported: this kernel entry does not expose Linux
 `vm86plus` or `modify_ldt`, and there is no Fiwix build of either upstream
-runtime in the package.
+runtime in the package. A DOSEMU 1.4 cross-build probe with the FiwixOS 3.6
+Newlib toolchain reached configure's glibc check. With that check bypassed
+and the configure target set to Fiwix, the build stopped at the missing
+`src/arch/fiwix/Makefile.main` platform backend.
 
 The display supports BIOS text, packed 320×200 VGA, and a partial Mode X
 implementation. Sound Blaster 8-bit DMA playback goes through `/dev/dsp1`.
